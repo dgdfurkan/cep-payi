@@ -1,0 +1,234 @@
+import { DurableObject } from 'cloudflare:workers';
+import wasm from '@resvg/resvg-wasm/index_bg.wasm';
+import font from '../web/fonts/font-700.ttf';
+import { pngChart } from './raster.js';
+import { deliver, privateUpdate, tg, transcribe } from './telegram.js';
+import { Ledger, help } from './ledger.js';
+import { buttons } from './reports.js';
+import { UID } from '../web/js/domain.js';
+
+const json = (body, status = 200) =>
+  Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
+const digest = async (s) =>
+  [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))]
+    .map((n) => n.toString(16).padStart(2, '0'))
+    .join('');
+const hookKey = (env) => digest('cep-payi/webhook/' + env.BOT_TOKEN);
+const ready = (env) => !!env.BOT_TOKEN && /^\d+$/.test(env.TELEGRAM_USER_ID || '');
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    const path = url.pathname;
+    if (path === '/health')
+      return json({ service: 'cep-payi', version: '0.1.0', telegram: ready(env), voice: !!env.AI });
+    if (!path.startsWith('/api/') && path !== '/telegram/webhook') return env.ASSETS.fetch(req);
+    if (req.method !== 'POST') return json({ error: 'Bu istek desteklenmiyor.' }, 405);
+    if (!ready(env))
+      return json(
+        { error: 'Telegram bağlantısı henüz kurulmadı. Harcamaların bu cihazda kayıtlı.' },
+        503,
+      );
+    if (path === '/telegram/webhook') {
+      if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== (await hookKey(env)))
+        return json({}, 403);
+    } else {
+      if (
+        req.headers.get('origin') !== url.origin ||
+        !req.headers.get('content-type')?.includes('application/json')
+      )
+        return json({}, 403);
+      if (path.startsWith('/api/link/') && env.LIMITER) {
+        const { success } = await env.LIMITER.limit({
+          key: req.headers.get('CF-Connecting-IP') || 'local',
+        });
+        if (!success) return json({ error: 'Bir dakika sonra yeniden dene.' }, 429);
+      }
+    }
+    return env.ACCOUNT.get(env.ACCOUNT.idFromName('owner:' + env.TELEGRAM_USER_ID)).fetch(req);
+  },
+};
+export class Account extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.db = new Ledger(ctx.storage.sql, (fn) => ctx.storage.transactionSync(fn));
+  }
+  async prepare(origin) {
+    if (origin !== this.env.APP_ORIGIN || !origin.startsWith('https://'))
+      throw Error('Geçersiz uygulama adresi.');
+    const secret = await hookKey(this.env);
+    let bot = this.db.get('bot');
+    if (!bot || bot.key !== secret || bot.origin !== origin) {
+      const me = await tg(this.env, 'getMe', {});
+      const url = origin + '/telegram/webhook';
+      const hook = await tg(this.env, 'getWebhookInfo', {});
+      if (hook.url && hook.url !== url)
+        throw Error('Bu bot başka bir uygulamada kullanılıyor. Cep Payı için ayrı bir bot seç.');
+      await tg(this.env, 'setWebhook', {
+        url,
+        secret_token: secret,
+        allowed_updates: ['message', 'callback_query'],
+        max_connections: 1,
+      });
+      await tg(this.env, 'setMyCommands', {
+        commands: [
+          { command: 'ozet', description: 'Bu ayın özeti' },
+          { command: 'kategoriler', description: 'Kategoriler' },
+          { command: 'tablo', description: 'Harcama tablosu' },
+          { command: 'grafik', description: 'Harcama grafiği' },
+          { command: 'yardim', description: 'Kullanım örnekleri' },
+        ],
+      });
+      bot = { name: me.username, key: secret, origin };
+      this.db.put('bot', bot);
+    }
+    const code = UID(),
+      token = UID() + UID(),
+      hash = await digest(token);
+    const links = (this.db.get('links') || []).filter((x) => x.expires > Date.now()).slice(-49);
+    const device = UID().slice(0, 6).toUpperCase();
+    links.push({ code, device, hash, expires: Date.now() + 900000 });
+    this.db.put('links', links);
+    return { url: 'https://t.me/' + bot.name + '?start=' + code, code, device, token };
+  }
+  async webhook(u) {
+    if (!privateUpdate(u, this.env.TELEGRAM_USER_ID)) return json({ ok: true });
+    const db = this.db;
+    if (u.callback_query)
+      this.ctx.waitUntil(
+        tg(this.env, 'answerCallbackQuery', { callback_query_id: u.callback_query.id }).catch(() => {}),
+      );
+    if (db.run('SELECT 1 FROM seen WHERE id=?', 'tg:' + u.update_id).length) return json({ ok: true });
+    const start = /^\/start ([a-z0-9]{24})$/.exec(u.message?.text || '');
+    const approval = /^(pair|reject):([a-z0-9]{24})$/.exec(u.callback_query?.data || '');
+    const text = u.message?.voice
+      ? await transcribe(this.env, u.message.voice).catch(() => '')
+      : undefined;
+    await this.arm();
+    if (start || approval) {
+      db.tx(() => {
+        if (!db.mark('tg:' + u.update_id)) return;
+        const code = start?.[1] || approval[2];
+        const links = db.get('links') || [],
+          pass = links.find((x) => x.code === code && x.expires > Date.now());
+        if (!pass)
+          return db.enqueue({ text: 'Bağlantının süresi doldu. Uygulamadan yeni bağlantı iste.' });
+        if (start)
+          return db.enqueue({
+            text:
+              '<b>Cihaz kodu · ' +
+              pass.device +
+              '</b>\n\nYalnızca Cep Payı ayarlarında aynı kodu görüyorsan onayla. Bu cihaz harcamalarını görebilecek ve değiştirebilecek.',
+            reply_markup: buttons([
+              ['Cihazı bağla', 'pair:' + code],
+              ['Reddet', 'reject:' + code],
+            ]),
+          });
+        db.put(
+          'links',
+          links.filter((x) => x !== pass),
+        );
+        const edit = u.callback_query.message.message_id;
+        if (approval[1] === 'reject') return db.enqueue({ edit, text: 'Bağlantı isteği reddedildi.' });
+        db.put('devices', [...(db.get('devices') || []).slice(-4), pass.hash]);
+        db.enqueue({ edit, text: '<b>Cep Payı bağlandı.</b>\n\n' + help });
+      });
+    } else db.receive(u, text);
+    this.flush();
+    return json({ ok: true });
+  }
+  async arm() {
+    const alarm = await this.ctx.storage.getAlarm();
+    if (!alarm || alarm > Date.now() + 5000) await this.ctx.storage.setAlarm(Date.now() + 5000);
+  }
+  flush() {
+    if (this.running) return;
+    this.running = this.sendPending().finally(() => {
+      this.running = null;
+    });
+    this.ctx.waitUntil(this.running);
+  }
+  async sendPending() {
+    await this.db.drain((msg) => deliver(this.env, msg, (chart) => pngChart(chart, wasm, font)));
+    const next = this.db.next();
+    if (next) await this.ctx.storage.setAlarm(Math.max(Date.now() + 1000, next));
+  }
+  async alarm() {
+    if (this.running) await this.running;
+    if (this.db.next()) {
+      this.running = this.sendPending().finally(() => {
+        this.running = null;
+      });
+      await this.running;
+    }
+  }
+  async fetch(req) {
+    const { pathname: path, origin } = new URL(req.url),
+      db = this.db;
+    try {
+      const raw = await req.text();
+      if (raw.length > 150000) return json({}, 413);
+      const body = JSON.parse(raw || '{}');
+      if (path === '/telegram/webhook') return await this.webhook(body);
+      if (path === '/api/link/start') {
+        try {
+          return json(await this.prepare(origin));
+        } catch (e) {
+          return json(
+            {
+              error: e.message.startsWith('Bu bot')
+                ? e.message
+                : 'Bot bağlantısı kurulamadı. Uygulama adresini ve bot ayarlarını kontrol et.',
+            },
+            503,
+          );
+        }
+      }
+      const token = req.headers.get('authorization')?.slice(7) || '';
+      if (!/^[a-z0-9]{48}$/.test(token)) return json({}, 401);
+      const hash = await digest(token),
+        devices = db.get('devices') || [];
+      const linked = devices.includes(hash);
+      if (path === '/api/link/check')
+        return json({
+          linked,
+          active: (db.get('links') || []).some((x) => x.hash === hash && x.expires > Date.now()),
+        });
+      if (!linked) return json({ error: 'Telegram bağlantısını yenile.' }, 401);
+      if (path === '/api/unlink') {
+        db.put(
+          'devices',
+          devices.filter((x) => x !== hash),
+        );
+        return json({ ok: true });
+      }
+      if (path === '/api/sync') {
+        if (body.op) {
+          await this.arm();
+          try {
+            db.commit(body.op);
+          } catch {
+            return json(
+              {
+                error: 'Kayıt değişmiş veya veriler geçersiz. Kayıtlarını karşılaştır.',
+                state: db.read(),
+              },
+              409,
+            );
+          }
+          this.flush();
+        }
+        return json({ state: db.read(), status: db.status() });
+      }
+      if (path === '/api/retry' || path === '/api/test') {
+        await this.arm();
+        if (path.endsWith('retry')) db.retry();
+        else db.enqueue({ text: 'Harcama bildirimlerin bu sohbete gelecek.' });
+        this.flush();
+        return json({ ok: true });
+      }
+      return json({}, 404);
+    } catch {
+      return json({ error: 'İşlem tamamlanamadı.' }, 503);
+    }
+  }
+}

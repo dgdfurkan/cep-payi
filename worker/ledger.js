@@ -1,0 +1,217 @@
+import { apply, initial, operation, UID, cats, now, cleanEntry, cleanText } from '../web/js/domain.js';
+import { parseExpense, parseReport } from '../web/js/parse.js';
+import { buttons, draftView, escape, report, summary } from './reports.js';
+
+export const help =
+  'Harcamanı yaz veya sesli mesaj gönder.\n\n“Dün Migros’ta 245 lira 50 kuruş harcadım.”\n\nBir kategoriyi görmek için adını yaz. Dönemi ve görünümü de ekleyebilirsin.\n\nMarket\nMarket bu hafta tablo\nBu ay yemek grafiği\n/ozet\n/kategoriler';
+
+export class Ledger {
+  constructor(sql, transaction) {
+    this.run = (q, ...v) => [...sql.exec(q, ...v)];
+    this.tx = transaction;
+    this.run('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY,v TEXT NOT NULL)');
+    this.run('CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY, data TEXT NOT NULL)');
+    this.run('CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY)');
+    this.run(
+      "CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL, due INTEGER NOT NULL, attempts INTEGER DEFAULT 0, status TEXT DEFAULT 'pending')",
+    );
+    this.run('CREATE INDEX IF NOT EXISTS pending ON jobs(status,due)');
+  }
+  get(k) {
+    const hit = this.run('SELECT v FROM kv WHERE k=?', k)[0];
+    return hit ? JSON.parse(hit.v) : null;
+  }
+  put(k, value) {
+    this.run('INSERT OR REPLACE INTO kv VALUES (?,?)', k, JSON.stringify(value));
+  }
+  del(k) {
+    this.run('DELETE FROM kv WHERE k=?', k);
+  }
+  read() {
+    return {
+      prefs: this.get('prefs') || initial().prefs,
+      entries: this.run('SELECT data FROM entries ORDER BY rowid DESC').map((x) => JSON.parse(x.data)),
+    };
+  }
+  enqueue(data, ts = Date.now()) {
+    this.run('INSERT INTO jobs (data,due) VALUES (?,?)', JSON.stringify(data), ts);
+  }
+  status() {
+    const jobs = this.run('SELECT id,due,status,attempts FROM jobs ORDER BY id LIMIT 50');
+    return {
+      pending: jobs.filter((x) => x.status === 'pending').length,
+      failed: jobs.filter((x) => x.status !== 'pending'),
+      last: this.get('sent'),
+    };
+  }
+  mark(id) {
+    if (this.run('SELECT 1 FROM seen WHERE id=?', id).length) return false;
+    this.run('INSERT INTO seen VALUES (?)', id);
+    return true;
+  }
+  // Hem cihaz kuyruğunun hem de bot onayının kullandığı tek yazma yolu.
+  write(op, mid = 0) {
+    if (!this.mark('op:' + op.id)) return;
+    const before = this.read(),
+      after = apply(before, op);
+    if (op.kind === 'prefs') {
+      this.put('prefs', after.prefs);
+      return;
+    }
+    const entry =
+      op.kind === 'remove' ? before.entries.find((e) => e.id === op.value.id) : after.entries[0];
+    if (op.kind === 'remove') this.run('DELETE FROM entries WHERE id=?', entry.id);
+    else this.run('INSERT OR REPLACE INTO entries VALUES (?,?)', entry.id, JSON.stringify(entry));
+    if (op.history === true && op.kind === 'add') return;
+    const heading =
+      op.kind === 'remove' ? 'Kayıt geri alındı.' : op.kind === 'edit' ? 'Kayıt güncellendi.' : '';
+    const message = { text: summary(after, entry, heading) };
+    if (mid) message.edit = mid;
+    if (op.kind !== 'remove')
+      message.reply_markup = buttons([['Geri al', 'undo:' + entry.id + ':' + entry.rev]]);
+    this.enqueue(message);
+  }
+  commit(op) {
+    return this.tx(() => this.write(op));
+  }
+  receive(update, transcript) {
+    const m = update.message,
+      cb = update.callback_query;
+    return this.tx(() => {
+      if (!this.mark('tg:' + update.update_id)) return;
+      const state = this.read(),
+        p = state.prefs;
+      const reply = (text) => this.enqueue({ text });
+      const draft = this.get('draft');
+      const active = draft && Date.now() - draft.at < 86400000 ? draft.entry : null;
+      const saveDraft = (entry, edit = 0) => {
+        const clean = cleanEntry(entry, p, entry.id);
+        this.put('draft', { at: Date.now(), entry: clean });
+        this.enqueue({ ...draftView(state, clean), edit });
+      };
+      if (cb) {
+        const [action, id, value] = String(cb.data || '').split(':');
+        const mid = cb.message.message_id;
+        if (action === 'undo' || action === 'remove') {
+          const old = state.entries.find((e) => e.id === id);
+          if (!old || old.rev !== value) return reply('Kayıt değişti veya daha önce geri alındı.');
+          if (action === 'undo')
+            return this.enqueue({
+              text: escape(old.title) + ' kaydını geri almak istiyor musun?',
+              reply_markup: buttons([
+                ['Evet, geri al', 'remove:' + id + ':' + value],
+                ['Vazgeç', 'keep'],
+              ]),
+            });
+          this.write(operation('remove', old), mid);
+          return;
+        }
+        if (action === 'keep') return this.enqueue({ edit: mid, text: 'Kayıt korundu.' });
+        if (!active || active.id !== id) return reply('Bu taslak artık geçerli değil.');
+        if (action === 'ok') {
+          this.write(operation('add', active, id), mid);
+          this.del('draft');
+          return;
+        }
+        if (action === 'cancel') {
+          this.del('draft');
+          return this.enqueue({ edit: mid, text: 'Taslak silindi.' });
+        }
+        if (action === 'cat') {
+          const c = Object.entries(cats(p)),
+            rows = [];
+          while (c.length) rows.push(c.splice(0, 2).map(([k, v]) => [v[0], 'set:' + id + ':' + k]));
+          return this.enqueue({ text: 'Kategori seç', edit: mid, reply_markup: buttons(...rows) });
+        }
+        if (action === 'set' && Object.hasOwn(cats(p), value))
+          return saveDraft({ ...active, category: value }, mid);
+        return;
+      }
+      const text = cleanText(transcript ?? m?.text).slice(0, 500);
+      if (m?.voice && !text)
+        return reply('Sesini anlayamadım. Yeniden deneyebilir veya harcamanı yazabilirsin.');
+      if (/^\/(start|yardim|help)/.test(text)) return reply(help);
+      if (/^\/kategoriler/.test(text))
+        return reply(
+          'Harcama raporu için bir kategori adı yaz.\n\n' +
+            Object.values(cats(p))
+              .map((v) => escape(v[0]))
+              .join(' · '),
+        );
+      const stamp = now(m?.date ? m.date * 1000 : Date.now());
+      const q = parseReport(text, p, stamp);
+      if (q) {
+        for (const message of report(state, q)) this.enqueue(message);
+        return;
+      }
+      const parsed = parseExpense(text, p, stamp);
+      if (!parsed.cents)
+        return reply(
+          'Tutarı anlayamadım. Tek bir tutar yazabilir misin?\n\nMigros 245,50 TL\n\nRapor için kategori adını yazabilirsin.',
+        );
+      if (!parsed.title && !active)
+        return reply('İş yerini veya kategoriyi de ekle. Örneğin “Market 245 TL” yazabilirsin.');
+      if (parsed.title.length > 64)
+        return reply('Açıklamayı 64 karakteri geçmeyecek şekilde kısaltabilir misin?');
+      const e = parsed.title ? parsed : { ...active, cents: parsed.cents };
+      // Yeni kimlik, eski taslaktaki Kaydet düğmesinin başka bir tutarı onaylamasını önler.
+      saveDraft({ ...e, id: UID() });
+    });
+  }
+  next() {
+    return this.run("SELECT min(due) AS t FROM jobs WHERE status='pending'")[0].t;
+  }
+  retry() {
+    this.run(
+      "UPDATE jobs SET status='pending',attempts=0,due=? WHERE status IN ('failed','unknown')",
+      Date.now(),
+    );
+  }
+  async drain(send, ts = Date.now()) {
+    const rows = this.run(
+      "SELECT * FROM jobs WHERE status='pending' AND due<=? ORDER BY id LIMIT 8",
+      ts,
+    );
+    for (const job of rows) {
+      let msg = JSON.parse(job.data);
+      try {
+        const result = await send(msg);
+        this.tx(() => {
+          this.run('DELETE FROM jobs WHERE id=?', job.id);
+          this.put('sent', { at: Date.now(), mid: result?.message_id || null });
+        });
+      } catch (e) {
+        const tries = job.attempts + 1;
+        if (msg.edit && e.code === 400) {
+          delete msg.edit;
+          this.run('UPDATE jobs SET data=? WHERE id=?', JSON.stringify(msg), job.id);
+        } else if (msg.chart && e.code === 400) {
+          msg = { text: msg.caption + '\nGrafik hazırlanamadı. Tablo için /tablo yazabilirsin.' };
+          this.run('UPDATE jobs SET data=? WHERE id=?', JSON.stringify(msg), job.id);
+        } else if (e.uncertain || tries >= 6 || (e.code >= 400 && e.code < 500 && e.code !== 429)) {
+          this.run(
+            'UPDATE jobs SET status=?, attempts=? WHERE id=?',
+            e.uncertain ? 'unknown' : 'failed',
+            tries,
+            job.id,
+          );
+          continue;
+        }
+        const delay = e.retryAfter || Math.min(300, 2 ** tries);
+        this.run(
+          'UPDATE jobs SET attempts=?,due=? WHERE id=?',
+          tries,
+          ts + Math.ceil(delay * 1000),
+          job.id,
+        );
+        if (e.code === 429) {
+          this.run(
+            "UPDATE jobs SET due=max(due,?) WHERE status='pending'",
+            ts + Math.ceil(delay * 1000),
+          );
+          break;
+        }
+      }
+    }
+  }
+}

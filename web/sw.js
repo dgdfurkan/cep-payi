@@ -1,0 +1,41 @@
+const CACHE = 'cep-payi-0.1.0';
+const shell = [
+  '/',
+  '/app.css',
+  '/manifest.webmanifest',
+  '/js/boot.js',
+  '/js/app.js',
+  '/js/ui.js',
+  '/js/voice.js',
+  '/js/icons.js',
+  '/js/domain.js',
+  '/js/parse.js',
+  '/js/store.js',
+  '/js/forms.js',
+  '/js/sync.js',
+  ...[400, 500, 600, 700, 800].map((n) => '/fonts/font-' + n + '.ttf'),
+  ...[180, 192, 512].map((n) => '/icons/' + n + '.png'),
+];
+self.addEventListener('install', (e) =>
+  e.waitUntil(
+    (async () => {
+      const cache = await caches.open(CACHE);
+      await cache.addAll(shell.map((url) => new Request(url, { cache: 'reload' })));
+    })(),
+  ),
+);
+self.addEventListener('activate', (e) =>
+  e.waitUntil(
+    (async () => {
+      for (const k of await caches.keys())
+        if (k.startsWith('cep-payi-') && k !== CACHE) await caches.delete(k);
+      await clients.claim();
+    })(),
+  ),
+);
+self.addEventListener('fetch', (e) => {
+  const req = e.request,
+    url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin || !shell.includes(url.pathname)) return;
+  e.respondWith(caches.match(url.pathname, { cacheName: CACHE }).then((hit) => hit || fetch(req)));
+});

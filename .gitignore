@@ -1,0 +1,12 @@
+node_modules/
+.wrangler/
+.dev.vars*
+.env*
+!.env.example
+*.log
+*.local
+*.sqlite*
+.DS_Store
+coverage/
+test-results/
+playwright-report/
