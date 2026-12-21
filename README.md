@@ -87,19 +87,19 @@ Terminalde gösterilen yerel adresi aç. Geliştirme yapılandırması `wrangler
 
 GitHub Pages, ana daldan yalnızca uygulama dosyalarını yayımlar. Cloudflare Worker, Telegram ve eşitleme hizmetlerini çalıştırır. Worker güncellemeleri için ayrıca dağıtım gerekir. iPhone’da aynı [GitHub Pages adresini](https://dgdfurkan.github.io/cep-payi/) kullan. Cihazdaki kayıt alanı site adresine göre değişir.
 
-1. [BotFather](https://t.me/BotFather) üzerinden Cep Payı için ayrı bir bot oluştur. Gün Payı’nın botunu kullanma. Hesabının sayısal Telegram kullanıcı kimliğini hazırla. Kullanıcı adı bu alana uygun değildir.
-2. `npx wrangler login` ile kendi Cloudflare hesabına giriş yap. `wrangler.jsonc` içindeki `APP_ORIGIN` değerini kullanacağın tam HTTPS adresiyle eşleştir. Sona eğik çizgi ekleme. Yapılandırmada Workers AI ile SQLite kullanan bir Durable Object bulunur.
-3. `npm run deploy` ile yayımla. Çıktıdaki adres farklıysa `APP_ORIGIN` değerini düzeltip yeniden yayımla.
-4. İki komutu ayrı ayrı çalıştır. Değerleri yalnızca komutlar istediğinde gir. Bot anahtarını kaynak dosyalara, Git geçmişine veya sohbetlere yazma.
+### Telegram’ı bağlama
 
-```sh
-npx wrangler secret put TELEGRAM_USER_ID
-npx wrangler secret put BOT_TOKEN
-```
+Cep Payı’nın kendi Worker’ı yayındaysa ilk dört adımı yalnızca bir kez uygula.
 
+1. Telegram’da [BotFather](https://t.me/BotFather) ile konuş. `/newbot` komutuyla Cep Payı için yeni bir bot oluştur. Gün Payı botunu kullanma.
+2. Projenin bulunduğu Mac’te `Telegram-Kurulumu.command` dosyasını aç veya proje klasöründe `npm run telegram` komutunu çalıştır. Bot anahtarını yalnızca kendi terminalindeki gizli giriş alanına yapıştır. Anahtarı GitHub’a veya sohbetlere yazma.
+3. Terminaldeki tek kullanımlık bağlantıyı yalnızca kendi Telegram hesabında aç. **Başlat** düğmesine dokun. Bu bağlantıyı paylaşma.
+4. Kurulum, özel sohbetteki kimliği doğrular. `TELEGRAM_USER_ID` ile `BOT_TOKEN` doğrudan Cloudflare’ın gizli değişkenlerine kaydedilir. Kurulum komutu anahtarı bir dosyaya yazmaz. Uygulamadan cihazını ayrıca eşleştir.
 5. iPhone’da canlı adresi Safari ile aç. Paylaş menüsünden **Ana Ekrana Ekle** seçeneğine dokun. **Web Uygulaması Olarak Aç** seçeneğini etkinleştir. Sonraki adımları ana ekrandaki Cep Payı simgesinden sürdür.
 6. **Ayarlar** bölümünden **Telegram’a bağlan** seçeneğini aç. Telegram’da **Başlat** düğmesine dokun. Uygulamadaki cihaz kodu ile botun gösterdiği kod aynıysa **Cihazı bağla** seçeneğini onayla. Uygulamaya dönüp deneme mesajı gönder. Bağlantı 15 dakika geçerlidir. En son onaylanan beş cihaz erişebilir.
 7. İlk bağlantıda mevcut harcamalar ve ayarlar eşitlenir. Eski harcamalar için bildirim gönderilmez. İşlem sonrası bildirimler açıksa her yeni kayıt için bot bildirimi sıraya alınır. **Bu cihazın bağlantısını kes** seçeneği o cihazın erişimini sonlandırır. Sunucudaki veriler ve yerel kopya korunur.
+
+Kendi Cloudflare hesabında yeni dağıtım yapacaksan önce `npx wrangler login` ile oturum aç. `wrangler.jsonc` içinde `APP_ORIGIN` değerini Worker’ın HTTPS adresine, `PAGES_ORIGIN` değerini GitHub Pages alan adına ayarla. İki değer de yol ve son eğik çizgi içermemeli. Ardından `npm run deploy` ile yayımla. Gün Payı’nın Worker’ı ve botu ayrı çalışır.
 
 `GET /health` yapılandırma durumunu gösterir. Telegram’ın mesajı teslim ettiğini doğrulamak için uygulamadaki deneme mesajını kullan. **Botun başka bir adreste etkin bir webhook bağlantısı varsa kurulum durur.**
 
