@@ -28,7 +28,12 @@ const mf = new Miniflare(
       moduleFile('Data', '.ttf'),
     ],
     compatibilityDate: '2026-11-16',
-    bindings: { BOT_TOKEN: 'test', TELEGRAM_USER_ID: '42', APP_ORIGIN: origin },
+    bindings: {
+      BOT_TOKEN: 'test',
+      TELEGRAM_USER_ID: '42',
+      APP_ORIGIN: origin,
+      PAGES_ORIGIN: 'https://example.github.io',
+    },
     durableObjects: { ACCOUNT: { className: 'Account', useSQLite: true } },
     outboundService: async (req) => {
       const url = new URL(req.url);
@@ -69,7 +74,7 @@ async function expectMessage(find) {
   assert.fail('Beklenen istek gelmedi. Gelenler ' + sent.map((x) => x.method).join(', '));
 }
 async function post(path, body = {}, auth = '', status = 200) {
-  const headers = { origin, 'content-type': 'application/json' };
+  const headers = { origin: 'https://example.github.io', 'content-type': 'application/json' };
   if (auth) headers.authorization = 'Bearer ' + auth;
   if (path.startsWith('/telegram')) headers['X-Telegram-Bot-Api-Secret-Token'] = auth;
   const response = await mf.dispatchFetch(origin + path, {
@@ -77,6 +82,8 @@ async function post(path, body = {}, auth = '', status = 200) {
     body: JSON.stringify(body),
     headers,
   });
+  if (path.startsWith('/api/'))
+    assert.equal(response.headers.get('access-control-allow-origin'), 'https://example.github.io');
   const data = await response.json();
   assert.equal(response.status, status, JSON.stringify(data).slice(0, 180));
   return data;
@@ -92,6 +99,18 @@ const callback = (data, id) => ({
 });
 const hook = '/telegram/webhook';
 try {
+  const preflight = await mf.dispatchFetch(origin + '/api/sync', {
+    method: 'OPTIONS',
+    headers: { origin: 'https://example.github.io' },
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get('access-control-allow-origin'), 'https://example.github.io');
+  const forbidden = await mf.dispatchFetch(origin + '/api/sync', {
+    method: 'POST',
+    headers: { origin: 'https://other.test', 'content-type': 'application/json' },
+    body: '{}',
+  });
+  assert.equal(forbidden.status, 403);
   await post('/api/link/start', {}, '', 503);
   assert.equal(
     sent.some((x) => x.method === 'setWebhook'),
@@ -153,6 +172,35 @@ try {
   console.log(
     'Kategori tablosu ile PNG fotoğrafı hazırlandı. Görsel boyutu ' + photo.png.length + ' bayt.',
   );
+  const loan = operation('add', {
+    title: 'Deniz',
+    category: 'loan',
+    date: '2020-01-05',
+    time: '09:00',
+    cents: 200000,
+    payments: [{ cents: 75000, date: '2020-01-05' }],
+    reminder: { date: '2020-01-05', time: '17:00' },
+  });
+  await api('sync', { op: loan });
+  const due = await expectMessage((m) => m.text?.includes('Alacak hatırlatması'));
+  assert.match(due.text, /1\.250,00 TL/);
+  const latest = (await api('sync')).state.prefs;
+  latest.schedules = [
+    {
+      id: 'weekly0000001',
+      period: 'week',
+      scope: 'all',
+      format: 'brief',
+      time: '17:05',
+      start: '2027-01-01',
+      days: [3, 5],
+      mode: 'days',
+      enabled: true,
+    },
+  ];
+  const planned = await api('sync', { op: operation('prefs', latest) });
+  assert.ok(planned.status.nextEvent > Date.now());
+  console.log('Pages erişimi, alacak hatırlatması ve sıradaki bildirim doğrulandı.');
   await api('unlink');
   await api('sync', {}, 401);
   console.log('Bağlantısı kesilen cihazın erişimi sona erdi.');

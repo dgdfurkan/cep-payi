@@ -42,7 +42,8 @@
     "enabled": false
   },
   "vars": {
-    "APP_ORIGIN": "https://cep-payi.frkngndz60.workers.dev"
+    "APP_ORIGIN": "https://cep-payi.frkngndz60.workers.dev",
+    "PAGES_ORIGIN": "https://dgdfurkan.github.io"
   },
   "ai": {
     "binding": "AI"

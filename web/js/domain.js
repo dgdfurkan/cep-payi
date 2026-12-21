@@ -1,10 +1,11 @@
+import { SYMBOLS, COLORS, suggestIcon } from './symbols.js';
 // Tutarlar kuruş, günler İstanbul saatine göre YYYY-MM-DD olarak saklanır.
 export const PERIODS = { day: 'Günlük', week: 'Haftalık', month: 'Aylık' };
 export const CATEGORIES = {
   market: ['Market', 'cart', '#008c68', '🛒'],
   yemek: ['Yemek', 'food', '#d97812', '🍽️'],
   ulasim: ['Ulaşım', 'car', '#2477cb', '🚗'],
-  kahve: ['Kahve', 'cake', '#995b3c', '☕'],
+  kahve: ['Kahve', 'coffee', '#995b3c', '☕'],
   ev: ['Ev', 'home', '#5074a4', '🏠'],
   fatura: ['Faturalar', 'bolt', '#db8c00', '💡'],
   abonelik: ['Abonelikler', 'sub', '#8059cb', '🎧'],
@@ -25,10 +26,20 @@ export const initial = () => ({
     limits: {},
     report: 'both',
     custom: {},
+    schedules: [],
+    receipt: true,
   },
 });
 export const cats = (p) => ({ ...CATEGORIES, ...p.custom });
-export const label = (p, k) => (k === 'all' ? 'Genel' : cats(p)[k]?.[0] || 'Diğer');
+export const income = (entry) => entry.category === 'income';
+export const SPECIAL = {
+  income: ['Gelir', 'income', '#118257', '💰'],
+  loan: ['Alacak', 'loan', '#6852c2', '🤝'],
+};
+export const loan = (e) => e.category === 'loan';
+export const expense = (e) => !loan(e) && !income(e);
+export const remaining = (e) => e.cents - sum(e.payments || []);
+export const label = (p, k) => (k === 'all' ? 'Genel' : SPECIAL[k]?.[0] || cats(p)[k]?.[0] || 'Diğer');
 export const fold = (s) =>
   String(s)
     .normalize('NFC')
@@ -83,7 +94,8 @@ export const short = (date, year = false) =>
   });
 export function monthAt(d, n, day = 1) {
   const x = new Date(ms(d));
-  return iso(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + n, day, 12));
+  const last = new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + n + 1, 0)).getUTCDate();
+  return iso(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + n, Math.min(day, last), 12));
 }
 export function range(prefs, date, period) {
   let from = date,
@@ -93,7 +105,7 @@ export function range(prefs, date, period) {
     to = add(from, 6);
   } else if (period === 'month') {
     const day = prefs.month === 'payday' ? prefs.payday : 1;
-    from = monthAt(date, Number(date.slice(-2)) < day ? -1 : 0, day);
+    from = monthAt(date, date < monthAt(date, 0, day) ? -1 : 0, day);
     to = add(monthAt(from, 1, day), -1);
   }
   // Başlangıçtan önceki deneme kayıtlarını ilk bütçeye taşımayız.
@@ -111,7 +123,12 @@ export const sum = (entries) => entries.reduce((total, e) => total + e.cents, 0)
 export function select(state, date, period = 'month', category = 'all') {
   const { from, to } = range(state.prefs, date, period);
   return state.entries
-    .filter((e) => e.date >= from && e.date <= to && (category === 'all' || category === e.category))
+    .filter(
+      (e) =>
+        e.date >= from &&
+        e.date <= to &&
+        (category === 'all' ? expense(e) : category === 'ledger' || category === e.category),
+    )
     .sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time));
 }
 export function available(state, date, category = 'all') {
@@ -128,6 +145,25 @@ export function available(state, date, category = 'all') {
 }
 export const balance = (left) =>
   left < 0 ? money(-left) + ' aşıldı' : left === 0 ? 'Limit doldu' : money(left) + ' kaldı';
+export function cashflow(state, date, period) {
+  const { from, to } = range(state.prefs, date, period);
+  const all = select(state, date, period, 'ledger');
+  const received = sum(all.filter(income)),
+    spent = sum(all.filter(expense)),
+    lent = sum(all.filter(loan));
+  const loans = state.entries.filter(loan);
+  const repaid = sum(
+    loans.flatMap((e) => e.payments || []).filter((e) => e.date >= from && e.date <= to),
+  );
+  return {
+    received,
+    spent,
+    lent,
+    repaid,
+    net: received - spent - lent + repaid,
+    outstanding: loans.reduce((n, e) => n + remaining(e), 0),
+  };
+}
 export function series(entries, scope) {
   const grouped = new Map();
   for (const e of entries) {
@@ -148,7 +184,7 @@ function check(ok, message = 'Geçersiz kayıt.') {
 }
 export function cleanPrefs(raw, rev) {
   check(
-    validDate(raw.start) && Number.isInteger(raw.payday) && raw.payday >= 1 && raw.payday <= 28,
+    validDate(raw.start) && Number.isInteger(raw.payday) && raw.payday >= 1 && raw.payday <= 31,
     'Başlangıç tarihini ve maaş gününü kontrol et.',
   );
   check(['payday', 'calendar'].includes(raw.month) && ['table', 'chart', 'both'].includes(raw.report));
@@ -160,6 +196,8 @@ export function cleanPrefs(raw, rev) {
     report: raw.report,
     limits: {},
     custom: {},
+    schedules: [],
+    receipt: raw.receipt !== false,
   };
   const taken = new Set([
     ...Object.values(CATEGORIES).map((c) => fold(c[0])),
@@ -173,17 +211,25 @@ export function cleanPrefs(raw, rev) {
     'dun',
     'hafta',
     'ay',
+    'gelir',
+    'gelirler',
+    'maas',
+    'limit',
+    'alacak',
+    'alacaklar',
   ]);
   check(Object.keys(raw.custom || {}).length <= 24, 'En fazla 24 özel kategori ekleyebilirsin.');
   for (const [id, data] of Object.entries(raw.custom || {})) {
     const title = cleanText(data[0]);
     check(
-      validId(id) && /^[\p{L}][\p{L} ]{0,19}$/u.test(title),
-      'Kategori adında en fazla 20 harf ve boşluk kullan.',
+      validId(id) && /^[\p{L}\d][\p{L}\d &+.'’/-]{0,19}$/u.test(title),
+      'Kategori adı harf veya rakamla başlamalı ve en fazla 20 karakter olmalı.',
     );
     check(!taken.has(fold(title)), 'Bu ad zaten kullanılıyor.');
     taken.add(fold(title));
-    p.custom[id] = [title, 'card', '#007e76', '💳'];
+    const glyph = Object.hasOwn(SYMBOLS, data[1]) ? data[1] : suggestIcon(fold(title));
+    const color = COLORS.includes(data[2]) ? data[2] : COLORS[SYMBOLS[glyph][3]];
+    p.custom[id] = [title, glyph, color, SYMBOLS[glyph][1]];
   }
   for (const [k, obj] of Object.entries(raw.limits || {})) {
     check(k === 'all' || Object.hasOwn(cats(p), k));
@@ -191,6 +237,33 @@ export function cleanPrefs(raw, rev) {
       check(Object.hasOwn(PERIODS, period) && validAmount(amount), 'Geçersiz limit.');
       (p.limits[k] ??= {})[period] = amount;
     }
+  }
+  const rules = raw.schedules ?? [];
+  check(Array.isArray(rules) && rules.length <= 64, 'En fazla 64 bildirim planı oluşturabilirsin.');
+  for (const rule of rules) {
+    const { id, enabled, mode, start, time, period, scope, format } = rule;
+    check(validId(id) && !p.schedules.some((r) => r.id === id) && typeof enabled === 'boolean');
+    check(['days', 'interval'].includes(mode));
+    check(
+      validDate(start) && typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time),
+      'Başlangıç tarihini ve saati kontrol et.',
+    );
+    check(['day', 'week', 'month', 'payday'].includes(period));
+    check(['brief', 'table', 'chart', 'both'].includes(format));
+    check(scope === 'all' || Object.hasOwn(cats(p), scope), 'Bir kategori seç.');
+    const days = mode === 'days' && Array.isArray(rule.days) ? [...new Set(rule.days)].sort() : [];
+    const step = mode === 'interval' ? rule.step : 1;
+    if (mode === 'days')
+      check(
+        days.length > 0 && days.every((n) => Number.isInteger(n) && n >= 1 && n <= 7),
+        'En az bir gün seç.',
+      );
+    else
+      check(
+        Number.isInteger(step) && step >= 1 && step <= 365,
+        'Tekrar aralığı 1 ile 365 gün arasında olmalı.',
+      );
+    p.schedules.push({ id, enabled, mode, start, time, period, scope, format, days, step });
   }
   return p;
 }
@@ -200,8 +273,41 @@ export function cleanEntry(e, prefs, rev) {
   check(title && title.length <= 64, 'İş yeri veya açıklama en fazla 64 karakter olabilir.');
   check(validAmount(e.cents), 'Tutarı kontrol et.');
   check(validDate(e.date) && /^([01]\d|2[0-3]):[0-5]\d$/.test(e.time), 'Tarih ve saati kontrol et.');
-  check(Object.hasOwn(cats(prefs), e.category), 'Bir kategori seç.');
-  return { id: e.id, title, date: e.date, time: e.time, cents: e.cents, category: e.category, rev };
+  check(
+    typeof e.category === 'string' && (loan(e) || income(e) || Object.hasOwn(cats(prefs), e.category)),
+    'Bir kategori seç.',
+  );
+  const item = {
+    id: e.id,
+    title,
+    date: e.date,
+    time: e.time,
+    cents: e.cents,
+    category: e.category,
+    rev,
+  };
+  const note = cleanText(e.note);
+  check(note.length <= 240, 'Notunu 240 karakterle sınırla.');
+  if (note) item.note = note;
+  if (loan(e)) {
+    const payments = e.payments || [];
+    check(Array.isArray(payments) && payments.length <= 500);
+    item.payments = payments.map(({ date, cents }) => {
+      check(validDate(date) && date >= e.date, 'Tahsilat tarihi borç verdiğin günden önce olamaz.');
+      check(validAmount(cents), 'Tahsilat tutarını kontrol et.');
+      return { date, cents };
+    });
+    check(remaining(item) >= 0, 'Tahsilat toplamı verdiğin borcu aşamaz.');
+  }
+  if (e.reminder && (!loan(e) || remaining(item) > 0)) {
+    const { date, time } = e.reminder;
+    check(
+      validDate(date) && date >= e.date && /^([01]\d|2[0-3]):[0-5]\d$/.test(time),
+      'Hatırlatma tarihini ve saatini kontrol et.',
+    );
+    item.reminder = { date, time };
+  }
+  return item;
 }
 // Aynı değişiklik hem çevrimdışı önizlemede hem sunucuda aynı kurallara tabidir.
 export function apply(state, op) {
@@ -210,13 +316,15 @@ export function apply(state, op) {
   if (op.kind === 'prefs') {
     check(state.prefs.rev === op.base, conflict);
     const prefs = cleanPrefs(op.value, op.id);
-    check(state.entries.every((e) => Object.hasOwn(cats(prefs), e.category)));
+    check(state.entries.every((e) => !expense(e) || Object.hasOwn(cats(prefs), e.category)));
     return { ...state, prefs };
   }
   check(['add', 'edit', 'remove'].includes(op.kind));
   const prev = state.entries.find((e) => e.id === op.value.id);
   if (op.kind === 'add') check(!prev && op.id === op.value.id, conflict);
   else check(prev && prev.rev === op.base, conflict);
+  if (op.kind === 'edit' && prev.payments?.length)
+    check(loan(op.value), 'Tahsilatları olan bir alacağı başka bir işlem türüne çeviremezsin.');
   const entries = state.entries.filter((e) => e.id !== op.value.id);
   if (op.kind !== 'remove') entries.unshift(cleanEntry(op.value, state.prefs, op.id));
   return { ...state, entries };

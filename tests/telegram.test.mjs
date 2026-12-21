@@ -224,3 +224,187 @@ test('Çakışmada seçili sürüm korunur. Sunucuda silinmiş bir kayıt isteni
   assert.equal(reconcile(initial(), ops, true).state.entries.length, 2);
   assert.equal(reconcile(initial(), ops, false).state.entries.length, 1);
 });
+
+import { localTime, nextRun, snapshot } from '../web/js/repeat.js';
+import { cashflow, remaining, available, UID, select, now, range } from '../web/js/domain.js';
+import { parseExpense } from '../web/js/parse.js';
+const when = (d, t = '18:00') => Date.parse(d + 'T' + t + ':00+03:00');
+const rule = (overrides = {}) => ({
+  id: UID(),
+  mode: 'days',
+  days: [1, 3],
+  start: '2027-01-01',
+  time: '18:00',
+  enabled: true,
+  period: 'week',
+  scope: 'all',
+  format: 'brief',
+  ...overrides,
+});
+const credit = {
+  ...data,
+  title: 'Deniz',
+  category: 'loan',
+  cents: 200000,
+  note: 'İki taksit',
+  reminder: { date: '2027-01-12', time: '12:30' },
+};
+
+test('Ayın 31’i seçildiğinde şubat ayı ve sonraki mart doğru hesaplanır', () => {
+  const p = { ...initial().prefs, month: 'payday', payday: 31 };
+  assert.deepEqual(range(p, '2027-02-27', 'month'), { from: '2027-01-31', to: '2027-02-27' });
+  assert.deepEqual(range(p, '2027-02-28', 'month'), { from: '2027-02-28', to: '2027-03-30' });
+  assert.deepEqual(range(p, '2028-02-29', 'month'), { from: '2028-02-29', to: '2028-03-30' });
+});
+test('Maaş, yan gelir, harcama, borç ve tahsilat ayrı hesaplanır', () => {
+  let s = initial();
+  s.prefs.limits.all = { month: 100000 };
+  for (const e of [
+    data,
+    { ...data, category: 'income', title: 'Maaş', cents: 7500000 },
+    { ...data, title: 'Ek iş', category: 'income', cents: 300000 },
+    {
+      ...credit,
+      payments: [
+        { date: '2027-01-10', cents: 75000 },
+        { date: '2027-02-02', cents: 20000 },
+      ],
+    },
+  ])
+    s = apply(s, operation('add', e));
+  assert.equal(available(s, data.date)[0].left, 75450);
+  assert.deepEqual(cashflow(s, data.date, 'month'), {
+    received: 7800000,
+    spent: 24550,
+    lent: 200000,
+    repaid: 75000,
+    net: 7650450,
+    outstanding: 105000,
+  });
+  assert.equal(cashflow(s, '2027-02-10', 'month').net, 20000);
+  assert.equal(select(s, data.date, 'month', 'income').length, 2);
+  assert.equal(select(s, data.date).length, 1);
+});
+test('Eşime verilen para, zekât, borç ve maaş ifadeleri birbirine karışmaz', () => {
+  const family = UID(),
+    gift = UID();
+  const p = apply(
+    initial(),
+    operation('prefs', { ...initial().prefs, custom: { [family]: ['Aile'], [gift]: ['Zekât'] } }),
+  ).prefs;
+  assert.equal(p.custom[family][1], 'users');
+  assert.equal(p.custom[gift][1], 'charity');
+  for (const [text, category] of [
+    ['Eşime 500 TL verdim', family],
+    ['Zekât 300 TL', gift],
+    ['Deniz’e 2.000 TL borç verdim', 'loan'],
+    ['Maaşım 25000 TL yattı', 'income'],
+    ['Gelir Ek iş 3.000 TL', 'income'],
+    ['Bağış 100 TL', 'diger'],
+  ])
+    assert.equal(parseExpense(text, p).category, category, text);
+});
+test('Kısmi tahsilat, doğrulama ve tek seferlik alacak hatırlatması', (t) => {
+  const b = book(t);
+  b.commit(operation('add', credit));
+  const e = b.read().entries[0];
+  for (const payment of [
+    { date: '2027-01-12', cents: 200001 },
+    { date: '2027-01-01', cents: 1 },
+  ])
+    assert.throws(() => b.commit(operation('edit', { ...e, payments: [payment] })));
+  b.commit(operation('edit', { ...e, payments: [{ date: '2027-01-07', cents: 75000 }] }));
+  const at = when('2027-01-12', '12:30');
+  assert.equal(b.nextEvent(), at);
+  b.tick(at - 1);
+  assert.ok(!jobs(b).some((m) => m.event));
+  b.tick(at);
+  b.tick(at);
+  assert.equal(b.nextEvent(), null);
+  assert.equal(jobs(b).filter((m) => m.event).length, 1);
+  assert.match(jobs(b).at(-1).text, /1\.250,00 TL/);
+  const updated = b.read().entries[0];
+  assert.equal(remaining(updated), 125000);
+  b.commit(
+    operation('edit', {
+      ...updated,
+      payments: [...updated.payments, { date: '2027-01-12', cents: 125000 }],
+    }),
+  );
+  assert.equal(b.read().entries[0].reminder, undefined);
+  assert.ok(!jobs(b).some((m) => m.event));
+});
+test('Silinen alacak veya gerçekleşmiş tahsilat bildirim bırakmaz', (t) => {
+  const b = book(t);
+  b.commit(operation('add', credit));
+  b.commit(operation('remove', b.read().entries[0]));
+  assert.equal(b.nextEvent(), null);
+  b.commit(operation('add', { ...credit, payments: [{ date: '2027-01-11', cents: 200000 }] }));
+  assert.equal(b.nextEvent(), null);
+  b.receive(update(28, '/alacaklar'));
+  assert.match(jobs(b).at(-1).text, /Açık alacağın yok/);
+});
+test('Gün seçimi, İstanbul gece yarısı ve üç günde bir tekrar', () => {
+  const r = rule();
+  assert.equal(localTime('2027-01-04', '00:00'), Date.parse('2027-01-03T21:00:00Z'));
+  assert.equal(nextRun(r, when('2026-12-15')), when('2027-01-04'));
+  assert.equal(nextRun(r, when('2027-01-04')), when('2027-01-06'));
+  assert.equal(nextRun({ ...r, enabled: false }, when('2027-01-01')), null);
+  const step = rule({ mode: 'interval', start: '2027-01-30', step: 3, time: '00:01' });
+  assert.equal(nextRun(step, when('2027-01-31')), when('2027-02-02', '00:01'));
+  assert.equal(nextRun(step, when('2027-02-02', '00:01')), when('2027-02-05', '00:01'));
+});
+test('Rapor saati sonrasındaki işlemler ve gelirler harcamalara katılmaz', () => {
+  const s = initial();
+  s.prefs.month = 'payday';
+  s.prefs.limits.market = { month: 50000 };
+  s.entries = [
+    data,
+    { ...data, date: '2027-01-04' },
+    { ...data, date: '2027-01-06' },
+    { ...data, date: '2027-01-01', category: 'income' },
+  ];
+  const stamp = now(when('2027-01-05'));
+  const monthly = snapshot(s, rule({ scope: 'market', period: 'month' }), stamp);
+  assert.equal(monthly.spent, 24550);
+  assert.equal(monthly.left, 25450);
+  assert.equal(snapshot(s, rule({ period: 'payday' }), stamp).spent, 0);
+  assert.equal(snapshot(s, rule({ period: 'day' }), stamp).spent, 0);
+  assert.equal(snapshot(s, rule(), stamp).spent, 24550);
+});
+test('Bağımsız planlar aynı dakikada çalışır, yinelenen alarm tekrar bildirim üretmez', (t) => {
+  const b = book(t),
+    r1 = rule({ start: '2090-01-01', mode: 'interval', step: 3, period: 'month', format: 'both' }),
+    r2 = rule({ start: '2090-01-01', mode: 'interval', step: 2 });
+  b.commit(operation('prefs', { ...initial().prefs, receipt: false, schedules: [r1, r2] }));
+  b.commit(operation('add', { ...data, date: r1.start, time: '17:51' }));
+  assert.equal(jobs(b).length, 0);
+  const at = b.nextEvent();
+  assert.equal(at, when(r1.start));
+  b.tick(at);
+  b.tick(at);
+  assert.equal(jobs(b).length, 3);
+  assert.equal(jobs(b).filter((m) => m.chart).length, 1);
+  assert.equal(b.nextEvent(), when('2090-01-03'));
+  const p = b.read().prefs;
+  b.commit(operation('prefs', { ...p, schedules: [r1, { ...r2, enabled: false }] }));
+  assert.equal(b.nextEvent(), when('2090-01-04'));
+  assert.equal(jobs(b).length, 2);
+  b.commit(operation('prefs', { ...b.read().prefs, schedules: [] }));
+  assert.equal(b.nextEvent(), null);
+  assert.equal(jobs(b).length, 0);
+});
+test('Geçersiz planlar atomik olarak reddedilir', (t) => {
+  const b = book(t);
+  for (const patch of [
+    { mode: 'interval', step: 0 },
+    { time: '24:01' },
+    { days: [] },
+    { days: [8] },
+    { scope: 'income' },
+    { start: '2027-02-29' },
+  ]) {
+    assert.throws(() => b.commit(operation('prefs', { ...initial().prefs, schedules: [rule(patch)] })));
+  }
+  assert.equal(b.nextEvent(), null);
+});

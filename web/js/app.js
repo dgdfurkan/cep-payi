@@ -38,6 +38,9 @@ import {
   picker,
 } from './forms.js';
 import { voiceSupported } from './voice.js';
+import { income, loan, expense, remaining, cashflow } from './domain.js';
+import { plans } from './plans.js';
+import { repeatText, WINDOWS } from './repeat.js';
 
 const tabs = {
   home: ['Hareketler', 'plan'],
@@ -81,7 +84,7 @@ const head = (title, info = '') =>
 const little = (act, ic, title, extra = '') =>
   `<button class="round" data-act="${act}" aria-label="${title}" ${extra}>${icon(ic)}</button>`;
 function bar() {
-  return `<header class="appbar"><h1>${tab === 'home' ? '<img src="/icons/180.png" alt="">Cep Payı' : tabs[tab][0]}</h1>
+  return `<header class="appbar"><h1>${tab === 'home' ? '<img src="./icons/180.png" alt="">Cep Payı' : tabs[tab][0]}</h1>
  <div class="appbar-r">${tab !== 'settings' ? `${selected !== day() ? '<button class="pill-btn" data-act="today">Bugün</button>' : ''}${little('calendar', 'cal', 'Tarihe git')}` : ''}
  ${tab === 'home' ? little('filter', 'cart', 'Kategori seç') : ''}
  ${tab === 'budget' ? little('new-category', 'plus', 'Kategori ekle') : ''}</div></header>`;
@@ -123,9 +126,10 @@ function list(entries) {
     .map(
       (e) => `<div class="movement" data-row="${e.id}">
  <button class="task" data-act="edit" data-id="${e.id}">${tile(e.category)}
- <span class="detail"><strong>${esc(e.title)}</strong><small>${esc(label(model().prefs, e.category))} · ${period === 'day' ? e.time : short(e.date)}</small></span>
- <b class="money">${money(e.cents)}</b></button>
- <button class="swipe-delete" data-act="remove" data-id="${e.id}" aria-label="Harcamayı sil">${icon('trash')}Sil</button></div>`,
+ <span class="detail"><strong>${esc(e.title)}</strong><small>${esc(label(model().prefs, e.category))} · ${period === 'day' ? e.time : short(e.date)}${loan(e) ? ' · ' + (remaining(e) ? 'Kalan ' + money(remaining(e)) : 'Tahsil edildi') : ''}</small>
+ ${e.note ? `<small class="memo-line">${esc(e.note)}</small>` : ''}${e.reminder ? `<small class="memo-line">${icon('bell')} ${short(e.reminder.date)} · ${e.reminder.time}</small>` : ''}</span>
+ <b class="money ${income(e) ? 'positive' : loan(e) ? 'credit' : ''}">${income(e) ? '+' : ''}${money(e.cents)}</b></button>
+ <button class="swipe-delete" data-act="remove" data-id="${e.id}" aria-label="Kaydı sil">${icon('trash')}Sil</button></div>`,
     )
     .join('')}</div>`;
 }
@@ -138,9 +142,9 @@ function empty() {
 }
 function home() {
   const s = model(),
-    entries = select(s, selected, period, category),
+    entries = select(s, selected, period, category === 'all' ? 'ledger' : category),
     limit = s.prefs.limits[category]?.[period];
-  const spent = sum(entries);
+  const spent = sum(entries.filter(expense));
   return (
     top() +
     (limit
@@ -155,6 +159,57 @@ function home() {
  ${['market', 'yemek', 'ulasim', 'kahve'].map((k) => `<button class="starter" data-act="quick" data-id="${k}">${icon(cats(s.prefs)[k][1])}${label(s.prefs, k)}</button>`).join('')}</div></div>`)
   );
 }
+
+function finance() {
+  const s = model(),
+    flow = cashflow(s, selected, period);
+  return `<div class="group finance">
+ <div class="pay-line"><b>Dönem farkı</b><strong class="${flow.net < 0 ? 'bad' : 'positive'}">${money(flow.net)}</strong></div>
+ <div class="cash-summary"><span>Gelir<b>${money(flow.received)}</b></span><span>Harcama<b>${money(flow.spent)}</b></span></div>
+ ${flow.lent || flow.repaid ? `<div class="cash-summary"><span>Verilen borç<b>${money(flow.lent)}</b></span><span>Tahsilat<b>${money(flow.repaid)}</b></span></div>` : ''}
+ <div class="cash-links"><button data-act="ledger" data-id="income">${icon('income')}Gelirler</button><button data-act="ledger" data-id="loan">${icon('loan')}Alacaklar</button></div>
+ </div>
+ <div class="group">${row({ ic: 'bell', act: 'plans', label: 'Bildirim planları', value: (s.prefs.schedules || []).filter((r) => r.enabled).length + ' etkin' })}</div>`;
+}
+function book(kind) {
+  const s = model(),
+    isLoan = kind === 'loan';
+  const items = isLoan
+    ? s.entries
+        .filter(loan)
+        .sort((a, b) => Number(!!remaining(b)) - Number(!!remaining(a)) || b.date.localeCompare(a.date))
+    : select(s, selected, period, 'income');
+  const total = isLoan ? items.reduce((n, e) => n + remaining(e), 0) : sum(items);
+  const sh = sheet({
+    title: isLoan ? 'Alacaklar' : 'Gelirler',
+    left: 'Kapat',
+    full: true,
+    body: `<div class="form register">
+ <p>${isLoan ? 'Tüm dönemlerdeki açık alacaklar' : span(range(s.prefs, selected, period))}</p><strong class="total">${money(total)}</strong>
+ <button class="big-btn" data-record>${icon('plus')}${isLoan ? 'Alacak ekle' : 'Gelir ekle'}</button>
+ ${!items.length ? `<p>${isLoan ? 'Henüz alacak kaydı yok.' : 'Bu dönemde kayıtlı gelir yok.'}</p>` : ''}
+ ${items
+   .map(
+     (
+       e,
+     ) => `<button class="account-item" data-item="${e.id}"><span class="pay-line"><strong>${esc(e.title)}</strong><b>${money(e.cents)}</b></span>
+ <small>${short(e.date, true)}${isLoan ? ' · ' + (remaining(e) ? 'Kalan ' + money(remaining(e)) : 'Tahsil edildi') : ''}</small>
+ ${e.note ? `<small>${esc(e.note)}</small>` : ''}
+ ${e.reminder ? `<small>${icon('bell')} ${short(e.reminder.date, true)} · ${e.reminder.time}</small>` : ''}</button>`,
+   )
+   .join('')}
+ <p>${isLoan ? 'Tahsilat eklemek veya hatırlatma kurmak için kayda dokun.' : 'Maaş günü yalnızca bütçe dönemini belirler. Hesabına yatan tutarı gelir olarak ekle.'}</p></div>`,
+  });
+  sh.body.onclick = (e) => {
+    const button = e.target.closest('button');
+    if (!button) return;
+    const item = model().entries.find((x) => x.id === button.dataset.item);
+    if (button.dataset.item && !item) return toast('Bu kayıt artık mevcut değil.');
+    sh.close();
+    enter({ kind, entry: item, category: null });
+  };
+}
+
 function budget() {
   const s = model(),
     p = s.prefs,
@@ -165,6 +220,7 @@ function budget() {
     (limit
       ? progress('all', sum(entries), limit)
       : `<button class="big-btn" data-act="limit" data-id="all">${icon('plus')}Genel limit belirle</button>`) +
+    finance() +
     head('Kategoriler') +
     `<div class="group">${Object.keys(cats(p))
       .map((k) => {
@@ -224,7 +280,7 @@ function settings() {
                 new Date(c.status.last.at).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })
               : 'Bağlı'
       : 'Bağlantı kurduğunda harcamaların ve limitlerin sunucuyla eşitlenir. Bot yalnızca seninle yaptığı özel sohbette çalışır.');
-  return `<div class="identity"><img src="/icons/180.png" alt="" width="56" height="56"><div><strong>Cep Payı</strong><small>Kişisel harcama takibi</small></div></div>
+  return `<div class="identity"><img src="./icons/180.png" alt="" width="56" height="56"><div><strong>Cep Payı</strong><small>Kişisel harcama takibi</small></div></div>
  <div class="section-h">Bütçe düzeni</div>
  <div class="group">
  ${row({ ic: 'cal', act: 'dates', label: 'Başlangıç tarihi', value: short(p.start, true) })}
@@ -236,6 +292,7 @@ function settings() {
  ${c.paired ? row({ ic: 'tg', label: 'Telegram bağlı', act: 'sync', value: 'Eşitle', chev: false }) : c.link ? `<a class="big-btn tg" href="${esc(c.link)}" target="_blank" rel="noopener">${icon('tg')}Telegram’ı aç</a>` : `<button class="big-btn tg" data-act="link">${icon('tg')}Telegram’a bağlan</button>`}
  ${c.link ? row({ ic: 'again', act: 'sync', label: 'Bağlantıyı kontrol et' }) : ''}
  ${c.paired ? row({ ic: 'send', act: 'test', label: 'Deneme mesajı gönder' }) : ''}
+ ${row({ ic: 'bell', act: 'plans', label: 'Bildirim planları', value: (p.schedules || []).filter((r) => r.enabled).length + ' etkin' })}
  ${row({ ic: 'review', act: 'format', label: 'Rapor görünümü', value: { both: 'Tablo ve grafik', chart: 'Grafik', table: 'Tablo' }[p.report] })}
  ${c.status?.failed?.length ? row({ ic: 'again', act: 'retry', label: 'Bildirimleri yeniden dene' }) : ''}
  ${c.conflict ? row({ ic: 'again', act: 'conflict', label: 'Kayıtları karşılaştır' }) : ''}
@@ -248,7 +305,7 @@ function settings() {
  <div class="section-h">Veriler ve kurulum</div><div class="group">
  ${row({ ic: 'share', label: 'Kayıtları dışa aktar', act: 'export', value: 'JSON' })}
  ${row({ ic: 'mobile', label: 'Ana ekrana ekleme', act: 'install' })}
- </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.1.0</div>`;
+ </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.2.0</div>`;
 }
 function render() {
   const c = connection();
@@ -262,11 +319,15 @@ function render() {
   const content =
     bar() +
     `<div class="page">${notice && tab !== 'settings' ? `<button class="notice" data-act="settings">${notice}</button>` : ''}${{ home, budget, report: overview, settings }[tab]()}</div>`;
-  if (main.innerHTML !== content) main.innerHTML = content;
+  if (main.dataset.ready !== '1' || render.previous !== content) {
+    main.innerHTML = content;
+    render.previous = content;
+    main.dataset.ready = '1';
+  }
   nav.innerHTML = Object.entries(tabs)
     .map(([k, [title, glyph]]) =>
       k === 'add'
-        ? `<button class="tab add" aria-label="Harcama ekle" data-act="add"><span class="plus">${icon(glyph)}</span></button>`
+        ? `<button class="tab add" aria-label="İşlem ekle" data-act="add"><span class="plus">${icon(glyph)}</span></button>`
         : `<button class="tab" aria-selected="${k === tab}" data-act="tab" data-id="${k}">${icon(glyph)}<span>${title}</span></button>`,
     )
     .join('');
@@ -278,9 +339,9 @@ function configureDates() {
     'Bütçe düzeni',
     `<div class="fields">
  <label class="field"><span>Başlangıç</span>${picker(p.start)}</label>
- <label class="field"><span>Maaş günü</span><input type="number" min="1" max="28" value="${p.payday}" inputmode="numeric"></label>
+ <label class="field"><span>Maaş günü</span><input type="number" min="1" max="31" value="${p.payday}" inputmode="numeric"></label>
  <label class="field"><span>Aylık limit</span><select><option value="calendar">Takvim ayı</option><option value="payday" ${p.month === 'payday' ? 'selected' : ''}>Maaş dönemi</option></select></label></div>
- <p>Maaş döneminde aylık limit maaş gününde yenilenir. Başlangıçtan önceki harcamalar ilk dönemin bütçesine katılmaz.</p>`,
+ <p>Maaş döneminde aylık limit maaş gününde yenilenir. Seçtiğin gün o ayda yoksa ayın son günü kullanılır. Maaşını hesabına geçtiğinde gelir olarak ekleyebilirsin.</p>`,
     (draft, el) => ({
       ...draft,
       start: $('[type=date]', el).value,
@@ -342,13 +403,30 @@ function conflict() {
         p.month === 'calendar' ? 'Takvim ayı' : 'Maaş dönemi',
         { table: 'Tablo', chart: 'Grafik', both: 'Tablo ve grafik' }[p.report],
         ...Object.values(p.custom).map((c) => c[0]),
+        ...(p.schedules || []).map((r) =>
+          [
+            repeatText(r),
+            WINDOWS[r.period],
+            label(p, r.scope),
+            r.enabled ? 'Etkin' : 'Duraklatıldı',
+          ].join(' · '),
+        ),
         ...limits,
       ].join('\n');
     }
     return item
-      ? [item.title, money(item.cents), label(p, item.category), short(item.date, true), item.time].join(
-          ' · ',
-        )
+      ? [
+          item.title,
+          money(item.cents),
+          label(p, item.category),
+          short(item.date, true),
+          item.time,
+          item.note,
+          loan(item) ? 'Kalan ' + money(remaining(item)) : null,
+          item.reminder ? short(item.reminder.date, true) + ' ' + item.reminder.time : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')
       : 'Kayıt silindi.';
   };
   const local = describe(
@@ -418,6 +496,10 @@ async function action(el) {
     }
     case 'calendar':
       return calendar(selected, changeDate);
+    case 'ledger':
+      return book(id);
+    case 'plans':
+      return plans();
     case 'add':
       return enter();
     case 'voice':
@@ -569,4 +651,4 @@ openStore(render).catch(() => {
     '<div class="page"><h2>Kayıt alanı açılamadı</h2><p>Kalıcı kayıt için cihazında boş alan olduğundan emin ol ve sayfayı yeniden aç.</p></div>';
 });
 if ('serviceWorker' in navigator)
-  navigator.serviceWorker.register('/sw.js').catch(() => toast('Çevrimdışı kullanım hazırlanamadı.'));
+  navigator.serviceWorker.register('./sw.js').catch(() => toast('Çevrimdışı kullanım hazırlanamadı.'));

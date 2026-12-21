@@ -2,6 +2,8 @@
 
 # Cep Payı
 
+[Uygulamayı GitHub Pages’te aç](https://dgdfurkan.github.io/cep-payi/) · [Telegram hizmetinin durumu](https://cep-payi.frkngndz60.workers.dev/health)
+
 **“Migros’ta iki yüz kırk beş lira elli kuruş harcadım.”** Bu cümleyi söyle veya yaz. Cep Payı, **Migros · 245,50 TL** başlıklı bir taslak hazırlar ve **Market** kategorisini seçer. Tutarı, açıklamayı, kategoriyi ve zamanı kontrol ettikten sonra kaydet.
 
 Cep Payı, [Gün Payı](https://github.com/dgdfurkan/gun-payi-telegram) ile aynı görsel dili kullanan kişisel bir harcama defteridir. Telefonun ana ekranından veya kendi Telegram botundan kullanabilirsin.
@@ -23,6 +25,23 @@ Görsellerde örnek kayıtlar kullanıldı. Uygulama boş başlar. [Harcama tasl
 
 Başlangıç **1 Ocak 2027**, maaş günü **her ayın 5’i**. Tarihler İstanbul saatine göre, tutarlar tam sayı kuruş olarak işlenir. Hafta pazartesi başlar. Aylık limit varsayılan olarak ayın ilk günü yenilenir. Maaş dönemini seçersen ilk dönem 1 ile 4 Ocak arasını, sonraki dönem 5 Ocak ile 4 Şubat arasını kapsar. Başlangıçtan önceki denemeler ilk döneme katılmaz. Maaş günü yalnızca dönemi belirler. Otomatik gelir kaydı veya banka bağlantısı yoktur.
 
+## Gelirler, alacaklar ve notlar
+
+Ortadaki artı düğmesinden işlem türünü seç. Her kayda özel bir not ve isteğe bağlı bir Telegram hatırlatması ekleyebilirsin.
+
+* **Harcama** seçeneğini geri ödeme beklemediğin para çıkışları için kullan. Örneğin eşine verdiğin parayı Aile kategorisinde izleyebilirsin. Kategori seçerken **Kategori ekle** seçeneğiyle kendi kategorini oluştur. Zekât, aile ve hediye gibi adlara uygun simgeler önerilir. Simgeyi ve rengi değiştirebilirsin.
+* **Gelir** seçeneğinde maaş, ek iş, prim veya başka bir kaynak yaz. Maaş gününü 1 ile 31 arasında değiştirebilirsin. Seçtiğin gün o ayda yoksa ayın son günü kullanılır. Gelirler harcama limitlerini değiştirmez.
+* **Alacak** seçeneğinde borç verdiğin kişiyi ve tutarı kaydet. **Bütçe** bölümünden **Alacaklar** listesini açıp kayda dokunarak kısmi veya tam tahsilat ekle. Borcun tamamı ödendiğinde bekleyen hatırlatma kaldırılır. Hatırlatma yalnızca hesap sahibine gönderilir.
+* **Dönem farkı** gelirler ve tahsilatlar toplamından harcamalar ile verilen borçların düşülmesiyle bulunur. Önceki dönem bakiyesini içermez.
+
+## Bildirim planları
+
+**Bütçe** veya **Ayarlar** bölümünden **Bildirim planları** ekranını aç. Birbirinden bağımsız planlar oluşturabilir, duraklatabilir, düzenleyebilir veya silebilirsin. Örneğin çarşamba ve pazar akşamları haftalık genel limitini, üç günde bir de ay başından beri markete ne kadar harcadığını görebilirsin.
+
+Her planın kendi başlangıç tarihi, İstanbul saati, tekrarı, kategorisi ve görünümü vardır. Gün, hafta, takvim ayı veya maaş dönemini seçebilirsin. Raporlar yalnızca belirtilen saate kadar sunucuya ulaşan işlemleri içerir. İşlem sonrası bildirimleri kapatsan da planların çalışır. Telegram bağlantısı kurulana kadar otomatik bildirim gelmez.
+
+[Simge seçimi](docs/ekranlar/simge.png) · [Alacaklar](docs/ekranlar/alacaklar.png) · [Bildirim planları](docs/ekranlar/planlar.png)
+
 ## Telegram
 
 Bir harcama kesinleşince bot, işlemi ve o kayıt için geçerli limitleri özel sohbetine gönderir. Örnek bir bildirim şöyle görünür.
@@ -38,6 +57,11 @@ Bir harcama kesinleşince bot, işlemi ve o kayıt için geçerli limitleri öze
 
 | Yazdığın mesaj | Botun yanıtı |
 | --- | --- |
+| `/limit hafta`, `/limit ay`, `/limit maas` | Dönemin harcaması, limiti ve kalanı |
+| `/alacaklar` | Açık alacaklar ve toplamları |
+| `/gelirler` | Aylık gelir raporu |
+| `Gelir ek iş 3.000 TL` | Gelir taslağı |
+| `Alacak Deniz 2.000 TL` | Alacak taslağı |
 | `Market` | Seçili rapor biçiminde bu ayın market harcamaları |
 | `Market bu hafta tablo` | Haftanın market alışverişleri ve toplamı |
 | `Bu ay yemek grafiği` | Günlere göre yemek harcamalarını gösteren PNG görseli |
@@ -61,6 +85,8 @@ Terminalde gösterilen yerel adresi aç. Geliştirme yapılandırması `wrangler
 
 ## Canlı kurulum ve iPhone
 
+GitHub Pages, ana daldan yalnızca uygulama dosyalarını yayımlar. Cloudflare Worker, Telegram ve eşitleme hizmetlerini çalıştırır. Worker güncellemeleri için ayrıca dağıtım gerekir. iPhone’da aynı [GitHub Pages adresini](https://dgdfurkan.github.io/cep-payi/) kullan. Cihazdaki kayıt alanı site adresine göre değişir.
+
 1. [BotFather](https://t.me/BotFather) üzerinden Cep Payı için ayrı bir bot oluştur. Gün Payı’nın botunu kullanma. Hesabının sayısal Telegram kullanıcı kimliğini hazırla. Kullanıcı adı bu alana uygun değildir.
 2. `npx wrangler login` ile kendi Cloudflare hesabına giriş yap. `wrangler.jsonc` içindeki `APP_ORIGIN` değerini kullanacağın tam HTTPS adresiyle eşleştir. Sona eğik çizgi ekleme. Yapılandırmada Workers AI ile SQLite kullanan bir Durable Object bulunur.
 3. `npm run deploy` ile yayımla. Çıktıdaki adres farklıysa `APP_ORIGIN` değerini düzeltip yeniden yayımla.
@@ -73,7 +99,7 @@ npx wrangler secret put BOT_TOKEN
 
 5. iPhone’da canlı adresi Safari ile aç. Paylaş menüsünden **Ana Ekrana Ekle** seçeneğine dokun. **Web Uygulaması Olarak Aç** seçeneğini etkinleştir. Sonraki adımları ana ekrandaki Cep Payı simgesinden sürdür.
 6. **Ayarlar** bölümünden **Telegram’a bağlan** seçeneğini aç. Telegram’da **Başlat** düğmesine dokun. Uygulamadaki cihaz kodu ile botun gösterdiği kod aynıysa **Cihazı bağla** seçeneğini onayla. Uygulamaya dönüp deneme mesajı gönder. Bağlantı 15 dakika geçerlidir. En son onaylanan beş cihaz erişebilir.
-7. İlk bağlantıda mevcut harcamalar ve ayarlar eşitlenir. Eski harcamalar için bildirim gönderilmez. Bundan sonra her yeni kayıtta bot bildirimi sıraya alınır. **Bu cihazın bağlantısını kes** seçeneği o cihazın erişimini sonlandırır. Sunucudaki veriler ve yerel kopya korunur.
+7. İlk bağlantıda mevcut harcamalar ve ayarlar eşitlenir. Eski harcamalar için bildirim gönderilmez. İşlem sonrası bildirimler açıksa her yeni kayıt için bot bildirimi sıraya alınır. **Bu cihazın bağlantısını kes** seçeneği o cihazın erişimini sonlandırır. Sunucudaki veriler ve yerel kopya korunur.
 
 `GET /health` yapılandırma durumunu gösterir. Telegram’ın mesajı teslim ettiğini doğrulamak için uygulamadaki deneme mesajını kullan. **Botun başka bir adreste etkin bir webhook bağlantısı varsa kurulum durur.**
 

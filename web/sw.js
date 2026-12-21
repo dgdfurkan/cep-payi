@@ -1,4 +1,5 @@
-const CACHE = 'cep-payi-0.1.0';
+const CACHE = 'cep-payi-0.2.0';
+const prefix = self.registration ? new URL(self.registration.scope).pathname.replace(/\/$/, '') : '';
 const shell = [
   '/',
   '/app.css',
@@ -13,9 +14,12 @@ const shell = [
   '/js/store.js',
   '/js/forms.js',
   '/js/sync.js',
+  '/js/plans.js',
+  '/js/symbols.js',
+  '/js/repeat.js',
   ...[400, 500, 600, 700, 800].map((n) => '/fonts/font-' + n + '.ttf'),
   ...[180, 192, 512].map((n) => '/icons/' + n + '.png'),
-];
+].map((path) => prefix + path);
 self.addEventListener('install', (e) =>
   e.waitUntil(
     (async () => {

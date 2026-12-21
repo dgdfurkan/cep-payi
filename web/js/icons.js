@@ -1,5 +1,14 @@
 // Satır içi SVG ikonlar (24×24, çizgi). currentColor ile renklenir.
 const P = {
+  charity:
+    '<path d="M3 13h3l2-2h4.6a2 2 0 0 1 0 4H10m4 0 5-2.5c2-.8 3 1.5 1.5 2.7L13 20H9l-3-2H3zm3 0v5M14 9S8.5 6 10 3.5Q11.5 1 14 3.6 16.5 1 18 3.5 19.5 6 14 9Z"/>',
+  mosque:
+    '<path d="M2 21h20M4 21V10m-1 0h2L4 6zm16 11V10m-1 0h2l-1-4zM7 21v-8h10v8M8 13c-2-4 2-5 4-8 2 3 6 4 4 8m-6 8v-3a2 2 0 1 1 4 0v3M12 5V3"/>',
+  bag: '<path d="M5 8h14l1 12H4zM9 11V6a3 3 0 0 1 6 0v5"/>',
+  coffee:
+    '<path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zm13 1h2a2.5 2.5 0 0 1 0 5h-2M7 3v2m4-2v2m4-2v2M3 21h16"/>',
+  income: '<path d="M12 3v10m-4-4 4 4 4-4M4 11v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/>',
+  loan: '<path d="M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4"/>',
   plan: '<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="8.5" cy="14.5" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="14.5" r="1" fill="currentColor" stroke="none"/>',
   notes:
     '<path d="M6 3.5h9l4 4V19a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1-1.5Z"/><path d="M14.5 3.5V8H19M8.5 12.5h7M8.5 16h5"/>',

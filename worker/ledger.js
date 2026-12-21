@@ -1,9 +1,23 @@
-import { apply, initial, operation, UID, cats, now, cleanEntry, cleanText } from '../web/js/domain.js';
+import {
+  apply,
+  initial,
+  operation,
+  UID,
+  cats,
+  now,
+  cleanEntry,
+  cleanText,
+  money,
+  remaining,
+  loan,
+  fold,
+} from '../web/js/domain.js';
+import { localTime, nextRun } from '../web/js/repeat.js';
 import { parseExpense, parseReport } from '../web/js/parse.js';
-import { buttons, draftView, escape, report, summary } from './reports.js';
+import { buttons, draftView, escape, report, summary, scheduledReport } from './reports.js';
 
 export const help =
-  'Harcamanı yaz veya sesli mesaj gönder.\n\n“Dün Migros’ta 245 lira 50 kuruş harcadım.”\n\nBir kategoriyi görmek için adını yaz. Dönemi ve görünümü de ekleyebilirsin.\n\nMarket\nMarket bu hafta tablo\nBu ay yemek grafiği\n/ozet\n/kategoriler';
+  'İşlemi yaz veya sesli mesaj gönder.\n\nDün Migros’ta 245 lira harcadım.\nGelir ek iş 3.000 TL\nAlacak Deniz 1.500 TL\n\nBir kategoriyi görmek için adını yaz. Dönemi ve görünümü de ekleyebilirsin.\n\nMarket\nMarket bu hafta tablo\nBu ay yemek grafiği\n/limit hafta\n/gelirler\n/alacaklar\n/ozet\n/kategoriler';
 
 export class Ledger {
   constructor(sql, transaction) {
@@ -16,6 +30,8 @@ export class Ledger {
       "CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL, due INTEGER NOT NULL, attempts INTEGER DEFAULT 0, status TEXT DEFAULT 'pending')",
     );
     this.run('CREATE INDEX IF NOT EXISTS pending ON jobs(status,due)');
+    this.run('CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY,due INTEGER NOT NULL)');
+    this.run('CREATE INDEX IF NOT EXISTS upcoming ON events(due)');
   }
   get(k) {
     const hit = this.run('SELECT v FROM kv WHERE k=?', k)[0];
@@ -42,7 +58,59 @@ export class Ledger {
       pending: jobs.filter((x) => x.status === 'pending').length,
       failed: jobs.filter((x) => x.status !== 'pending'),
       last: this.get('sent'),
+      nextEvent: this.nextEvent(),
     };
+  }
+  setEvent(id, due) {
+    this.run('DELETE FROM events WHERE id=?', id);
+    this.run("DELETE FROM jobs WHERE json_extract(data,'$.event')=?", id);
+    if (due != null) this.run('INSERT INTO events VALUES (?,?)', id, due);
+  }
+  nextEvent() {
+    return this.run('SELECT min(due) AS t FROM events')[0].t;
+  }
+  plan(before, after, ts = Date.now()) {
+    const previous = before.schedules || [],
+      current = after.schedules || [];
+    for (const old of previous)
+      if (!current.some((r) => r.id === old.id)) this.setEvent('rule:' + old.id, null);
+    for (const rule of current) {
+      const old = previous.find((r) => r.id === rule.id);
+      if (JSON.stringify(old) !== JSON.stringify(rule))
+        this.setEvent('rule:' + rule.id, nextRun(rule, ts));
+    }
+  }
+  // Bir zaman dilimini kuyruğa alma ve sıradaki zamanı belirleme bölünmez bir işlemdir.
+  tick(ts = Date.now()) {
+    this.tx(() => {
+      const due = this.run('SELECT * FROM events WHERE due<=? ORDER BY due,id LIMIT 32', ts);
+      if (!due.length) return;
+      const state = this.read();
+      for (const { id, due: when } of due) {
+        this.run('DELETE FROM events WHERE id=?', id);
+        const [type, key] = id.split(':');
+        if (type === 'rule') {
+          const r = state.prefs.schedules?.find((r) => r.id === key && r.enabled);
+          if (!r) continue;
+          const next = nextRun(r, ts);
+          this.run('INSERT INTO events VALUES (?,?)', id, next);
+          // Uzun kesintiden sonra eski raporları art arda gönderme.
+          const stamp = now(nextRun(r, when) <= ts ? ts : when);
+          for (const msg of scheduledReport(state, r, stamp)) this.enqueue({ ...msg, event: id }, ts);
+        } else {
+          const e = state.entries.find((e) => e.id === key);
+          if (!e?.reminder || (loan(e) && !remaining(e))) continue;
+          const text = [
+            loan(e) ? '<b>Alacak hatırlatması</b>' : '<b>Kayıt hatırlatması</b>',
+            escape(e.title) + ' · ' + money(e.cents),
+            loan(e) ? 'Kalan alacak · ' + money(remaining(e)) : null,
+          ]
+            .filter(Boolean)
+            .join('\n');
+          this.enqueue({ text, event: id }, ts);
+        }
+      }
+    });
   }
   mark(id) {
     if (this.run('SELECT 1 FROM seen WHERE id=?', id).length) return false;
@@ -55,6 +123,7 @@ export class Ledger {
     const before = this.read(),
       after = apply(before, op);
     if (op.kind === 'prefs') {
+      this.plan(before.prefs, after.prefs);
       this.put('prefs', after.prefs);
       return;
     }
@@ -62,7 +131,11 @@ export class Ledger {
       op.kind === 'remove' ? before.entries.find((e) => e.id === op.value.id) : after.entries[0];
     if (op.kind === 'remove') this.run('DELETE FROM entries WHERE id=?', entry.id);
     else this.run('INSERT OR REPLACE INTO entries VALUES (?,?)', entry.id, JSON.stringify(entry));
-    if (op.history === true && op.kind === 'add') return;
+    const prev = before.entries.find((e) => e.id === entry.id);
+    const alarm = op.kind === 'remove' ? null : entry.reminder;
+    if (JSON.stringify(alarm) !== JSON.stringify(prev?.reminder))
+      this.setEvent('item:' + entry.id, alarm ? localTime(alarm.date, alarm.time) : null);
+    if ((op.history === true && op.kind === 'add') || (!mid && after.prefs.receipt === false)) return;
     const heading =
       op.kind === 'remove' ? 'Kayıt geri alındı.' : op.kind === 'edit' ? 'Kayıt güncellendi.' : '';
     const message = { text: summary(after, entry, heading) };
@@ -139,6 +212,30 @@ export class Ledger {
               .join(' · '),
         );
       const stamp = now(m?.date ? m.date * 1000 : Date.now());
+      const question = fold(text).replace(/^\//, '');
+      if (/^alacaklar(im)?$/.test(question)) {
+        const open = state.entries.filter((e) => loan(e) && remaining(e) > 0);
+        if (!open.length) return reply('Açık alacağın yok.');
+        const total = open.reduce((n, e) => n + remaining(e), 0);
+        for (let i = 0; i < open.length; i += 20)
+          reply(
+            '<b>Alacaklar · ' +
+              money(total) +
+              '</b>\n' +
+              open
+                .slice(i, i + 20)
+                .map((e) => escape(e.title) + ' · ' + money(remaining(e)))
+                .join('\n'),
+          );
+        return;
+      }
+      if (/^limit(?:ler|lerim)?(?: (?:bugun|gun|hafta|ay|maas))?$/.test(question)) {
+        const period =
+          { bugun: 'day', gun: 'day', hafta: 'week', maas: 'payday', ay: 'month' }[
+            question.split(' ')[1]
+          ] || 'week';
+        return this.enqueue(scheduledReport(state, { scope: 'all', period, format: 'brief' }, stamp)[0]);
+      }
       const q = parseReport(text, p, stamp);
       if (q) {
         for (const message of report(state, q)) this.enqueue(message);
@@ -173,6 +270,7 @@ export class Ledger {
       ts,
     );
     for (const job of rows) {
+      if (!this.run("SELECT 1 FROM jobs WHERE id=? AND status='pending'", job.id).length) continue;
       let msg = JSON.parse(job.data);
       try {
         const result = await send(msg);

@@ -1,30 +1,30 @@
 @font-face {
   font-family: 'Plus Jakarta Sans';
-  src: url('/fonts/font-400.ttf') format('truetype');
+  src: url('./fonts/font-400.ttf') format('truetype');
   font-weight: 400;
   font-display: swap;
 }
 @font-face {
   font-family: 'Plus Jakarta Sans';
-  src: url('/fonts/font-500.ttf') format('truetype');
+  src: url('./fonts/font-500.ttf') format('truetype');
   font-weight: 500;
   font-display: swap;
 }
 @font-face {
   font-family: 'Plus Jakarta Sans';
-  src: url('/fonts/font-600.ttf') format('truetype');
+  src: url('./fonts/font-600.ttf') format('truetype');
   font-weight: 600;
   font-display: swap;
 }
 @font-face {
   font-family: 'Plus Jakarta Sans';
-  src: url('/fonts/font-700.ttf') format('truetype');
+  src: url('./fonts/font-700.ttf') format('truetype');
   font-weight: 700;
   font-display: swap;
 }
 @font-face {
   font-family: 'Plus Jakarta Sans';
-  src: url('/fonts/font-800.ttf') format('truetype');
+  src: url('./fonts/font-800.ttf') format('truetype');
   font-weight: 800;
   font-display: swap;
 }
@@ -1822,6 +1822,393 @@ html.sheet-open #toast {
     padding: 9px;
   }
   .picker {
+    font-size: 13px;
+  }
+}
+
+[hidden] {
+  display: none !important;
+}
+.type-seg [disabled] {
+  opacity: 1;
+}
+.sources,
+.entry-options,
+.pay-line,
+.cash-links,
+.cash-links button,
+.cat-name,
+.delivery,
+.plan-item,
+.toggle,
+.account-item small,
+.entry-options button,
+.memo-line,
+.color-grid {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sources {
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.sources .pill-btn {
+  font-size: 12px;
+  padding: 8px 12px;
+}
+.entry-options {
+  justify-content: center;
+}
+.entry-options button,
+.cash-links button {
+  justify-content: center;
+  border-radius: 13px;
+  min-height: 40px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 750;
+  flex: 1;
+  background: var(--fill);
+  transition:
+    background 0.2s,
+    transform 0.25s var(--spring);
+}
+.entry-options button[aria-expanded='true'] {
+  background: var(--accent-soft);
+}
+.entry-options .i,
+.cash-links .i,
+.pay-line .i,
+.memo-line .i,
+.account-item small .i {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+.collections,
+.reminder,
+.example,
+.finance,
+.account-item {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.example,
+.finance,
+.account-item,
+.collections,
+.delivery {
+  padding: 15px;
+  border-radius: 18px;
+  text-align: left;
+  font-size: 14px;
+  background: var(--fill);
+}
+.account-item {
+  width: 100%;
+  overflow-wrap: anywhere;
+  gap: 6px;
+}
+.account-item small,
+.plan-open small {
+  color: var(--label-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.pay-line {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.pay-line b {
+  font-variant-numeric: tabular-nums;
+}
+.pay-line button:not(.pill-btn) {
+  color: var(--red);
+  padding: 6px;
+}
+.positive,
+.money.positive {
+  color: var(--accent);
+}
+.money.positive {
+  background: var(--accent-soft);
+}
+.money.credit {
+  background: color-mix(in srgb, #935bed 12%, var(--card));
+  color: light-dark(#6847b5, #c2a0ff);
+}
+[data-theme='dark'] .money.credit {
+  color: #cdb8ff;
+}
+.finance {
+  background: var(--card);
+  gap: 14px;
+}
+.cash-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.cash-summary span {
+  display: grid;
+  font-size: 12px;
+  gap: 4px;
+  color: var(--label-2);
+}
+.cash-summary b {
+  font-size: 15px;
+  color: var(--label);
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.finance .bad {
+  color: var(--red);
+}
+.detail .memo-line {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+}
+.memo-line .i {
+  vertical-align: middle;
+}
+.cat-name .tile {
+  --c: inherit;
+  width: 52px;
+  height: 52px;
+}
+.cat-name .tile .i {
+  height: 26px;
+  width: 26px;
+}
+.symbol-grid,
+.weekday-choices {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+.symbol-grid button,
+.weekday-choices button,
+.color-grid button {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  border-radius: 14px;
+  aspect-ratio: 1;
+  background: var(--fill);
+  color: var(--label-2);
+  font-weight: 700;
+  transition:
+    background 0.22s,
+    color 0.18s,
+    transform 0.32s var(--spring);
+}
+.symbol-grid button[aria-pressed='true'] {
+  background: var(--c);
+  color: #fff;
+  transform: scale(1.04);
+}
+.color-grid {
+  justify-content: space-between;
+  gap: 4px;
+}
+.color-grid button {
+  flex: 1;
+  border-radius: 100%;
+  background: var(--dot);
+  color: white;
+  max-width: 36px;
+}
+.color-grid button .i {
+  width: 18px;
+  height: 18px;
+  opacity: 0;
+  transition: opacity 0.22s;
+}
+.color-grid button[aria-pressed='true'] .i {
+  opacity: 1;
+}
+.color-grid button[aria-pressed='true'] {
+  outline: 2px solid var(--dot);
+  outline-offset: 2px;
+}
+.weekday-choices {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px 10px 14px;
+  border-bottom: 1px solid var(--sep);
+}
+.weekday-choices button {
+  font-size: 12px;
+  background: var(--card);
+  border-radius: 50%;
+  min-height: 34px;
+}
+.weekday-choices button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--card);
+}
+.schedule-editor select {
+  max-width: 68%;
+  font-size: 14px;
+}
+.schedule-editor .field {
+  gap: 4px;
+}
+.example {
+  font-size: 13px;
+  color: var(--label-2);
+  line-height: 1.4;
+  gap: 4px;
+}
+.example span:nth-child(2),
+.example span:last-child {
+  font-weight: 800;
+  color: var(--label);
+}
+.plan-item {
+  padding: 10px 14px;
+  gap: 5px;
+}
+.plan-open {
+  display: grid;
+  flex: 1;
+  gap: 5px;
+  overflow-wrap: anywhere;
+  text-align: left;
+  padding: 5px 0;
+  line-height: 1.4;
+}
+.plan-open span,
+.delivery {
+  font-size: 13px;
+  color: var(--accent);
+  font-weight: 650;
+}
+.delivery {
+  line-height: 1.55;
+  background: var(--accent-soft);
+}
+.delivery .i {
+  flex: none;
+}
+.form .switch {
+  display: block;
+  position: relative;
+  width: 44px;
+  height: 26px;
+  border-radius: 20px;
+  background: var(--label-3);
+  margin-left: auto;
+  transition: background 0.25s;
+}
+.switch::after {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: white;
+  box-shadow: 0 1px 4px #0002;
+  transition: transform 0.35s var(--spring);
+}
+[aria-checked='true'] .switch {
+  background: var(--accent);
+}
+[aria-checked='true'] .switch::after {
+  transform: translateX(18px);
+}
+.toggle {
+  min-height: 46px;
+  padding: 0 3px;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(9px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes scale-in {
+  from {
+    opacity: 0.35;
+    transform: scale(0.83);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes fill-bar {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sheet-root.open .cat-name .tile .i,
+  .symbol-grid [aria-pressed='true'] .i,
+  .weekday-choices [aria-pressed='true'],
+  .entry-options [aria-expanded='true'] .i {
+    animation: scale-in 0.32s var(--spring);
+  }
+  .collections,
+  .reminder,
+  .memo,
+  .sources,
+  .account-item,
+  .page .finance,
+  .example,
+  .movement,
+  .chart button {
+    animation: rise 0.32s cubic-bezier(0.23, 0.7, 0.33, 1) backwards;
+  }
+  .movement:nth-child(2),
+  .chart button:nth-child(2) {
+    animation-delay: 0.04s;
+  }
+  .movement:nth-child(3),
+  .chart button:nth-child(3) {
+    animation-delay: 0.08s;
+  }
+  .track i {
+    transform-origin: left;
+    animation: fill-bar 0.6s cubic-bezier(0.21, 0.74, 0.26, 1) backwards;
+  }
+  .cash-links button:active,
+  .symbol-grid button:active,
+  .entry-options button:active,
+  .weekday-choices button:active {
+    transform: scale(0.93);
+  }
+}
+@media (max-width: 359px) {
+  .form.editor {
+    gap: 9px;
+  }
+  .symbol-grid {
+    gap: 4px;
+  }
+  .weekday-choices button {
+    font-size: 11px;
+  }
+  .schedule-editor .field span,
+  .schedule-editor select {
+    font-size: 12px;
+  }
+  .cash-summary b {
     font-size: 13px;
   }
 }

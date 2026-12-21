@@ -1,6 +1,6 @@
 {
   "name": "cep-payi",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -15,7 +15,9 @@
     "icons": "node scripts/icons.mjs",
     "test:worker": "npm run build && node scripts/smoke.mjs",
     "test:mobile": "node scripts/mobile.mjs",
-    "format": "prettier --write --single-quote --print-width 105 web/js web/app.css web/index.html web/sw.js tests scripts worker"
+    "format": "prettier --write --single-quote --print-width 105 web/js web/app.css web/index.html web/sw.js tests scripts worker",
+    "pages": "node scripts/pages.mjs",
+    "pretest:mobile": "npm run pages"
   },
   "dependencies": {
     "@resvg/resvg-wasm": "2.6.2"

@@ -70,7 +70,8 @@ async function request(path, data = {}, token = record.token) {
   const headers = { 'content-type': 'application/json' };
   if (token) headers.authorization = 'Bearer ' + token;
   const signal = AbortSignal.timeout?.(18000);
-  const response = await fetch('/api/' + path, {
+  const api = document.querySelector('meta[name="cep-api"]')?.content || '';
+  const response = await fetch(api + '/api/' + path, {
     method: 'POST',
     body: JSON.stringify(data),
     cache: 'no-store',

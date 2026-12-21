@@ -9,7 +9,11 @@ import {
   series,
   sum,
   cats,
+  remaining,
+  loan,
+  SPECIAL,
 } from '../web/js/domain.js';
+import { snapshot } from '../web/js/repeat.js';
 
 export const escape = (value) =>
   String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
@@ -18,6 +22,31 @@ export const buttons = (...rows) => ({
 });
 export const fmtDate = (d) => d.slice(8) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4);
 export function summary(state, e, heading = '') {
+  if (loan(e))
+    return [
+      heading,
+      '🤝 <b>' + escape(e.title) + ' · ' + money(e.cents) + '</b>',
+      'Verilen borç · ' + fmtDate(e.date) + ' · ' + e.time,
+      state.entries.some((x) => x.id === e.id)
+        ? remaining(e)
+          ? 'Kalan alacak · ' + money(remaining(e))
+          : 'Tamamı tahsil edildi.'
+        : null,
+      state.entries.some((x) => x.id === e.id) && e.reminder
+        ? 'Hatırlatma · ' + fmtDate(e.reminder.date) + ' · ' + e.reminder.time
+        : null,
+    ]
+      .filter(Boolean)
+      .join('\n');
+  if (e.category === 'income')
+    return [
+      heading,
+      '💰 <b>' + escape(e.title) + ' · +' + money(e.cents) + '</b>',
+      'Gelir · ' + fmtDate(e.date) + ' · ' + e.time,
+      'Bu dönemin geliri · ' + money(sum(select(state, e.date, 'month', 'income'))),
+    ]
+      .filter(Boolean)
+      .join('\n');
   const c = cats(state.prefs)[e.category];
   const lines = [
     heading,
@@ -36,8 +65,11 @@ export function summary(state, e, heading = '') {
 export function draftView(state, e) {
   return {
     text:
-      '<b>Harcama taslağı</b>\n\n' +
-      cats(state.prefs)[e.category][3] +
+      (loan(e)
+        ? '<b>Alacak taslağı</b>\n\n🤝'
+        : e.category === 'income'
+          ? '<b>Gelir taslağı</b>\n\n💰'
+          : '<b>Harcama taslağı</b>\n\n' + cats(state.prefs)[e.category][3]) +
       ' ' +
       escape(e.title) +
       ' · <b>' +
@@ -54,26 +86,43 @@ export function draftView(state, e) {
         ['Kaydet', 'ok:' + e.id],
         ['Vazgeç', 'cancel:' + e.id],
       ],
-      [['Kategori seç', 'cat:' + e.id]],
+      [[SPECIAL[e.category] ? 'Harcamaya çevir' : 'Kategori seç', 'cat:' + e.id]],
     ),
   };
 }
 function compact(k) {
   return money(k).replace(/,00 TL$/, ' TL');
 }
-export function report(state, q) {
+export function report(state, q, through) {
   const entries = select(state, q.date, q.period, q.category);
   const title = q.category === 'all' ? 'Tüm harcamalar' : label(state.prefs, q.category);
-  const period = span(range(state.prefs, q.date, q.period));
+  const dates = range(state.prefs, q.date, q.period);
+  const period = span(through ? { from: dates.from, to: through } : dates);
   const total = sum(entries);
   const header =
     '<b>' + escape(title) + ' · ' + money(total) + '</b>\n' + period + ' · ' + entries.length + ' işlem';
   if (!entries.length)
-    return [{ text: '<b>' + escape(title) + '</b>\n' + period + '\nBu dönemde harcama yok.' }];
+    return [
+      {
+        text:
+          '<b>' +
+          escape(title) +
+          '</b>\n' +
+          period +
+          '\nBu dönemde ' +
+          (q.category === 'income' ? 'gelir' : 'harcama') +
+          ' yok.',
+      },
+    ];
   const data = series(entries, q.category).map(([id, cents]) => ({
     name: q.category === 'all' ? label(state.prefs, id) : fmtDate(id).slice(0, 5),
     cents,
-    color: q.category === 'all' ? cats(state.prefs)[id][2] : cats(state.prefs)[q.category][2],
+    color:
+      q.category === 'income'
+        ? '#008568'
+        : q.category === 'all'
+          ? cats(state.prefs)[id][2]
+          : cats(state.prefs)[q.category][2],
   }));
   const out = [];
   if (q.format !== 'chart') {
@@ -103,6 +152,15 @@ export function report(state, q) {
   }
   if (q.format !== 'table') out.push({ chart: { title, period, data, total }, caption: header });
   return out;
+}
+export function scheduledReport(state, rule, stamp) {
+  const { summary: lines, scoped, query, spent } = snapshot(state, rule, stamp);
+  const text = '<b>' + escape(lines[0]) + '</b>\n' + lines.slice(1).map(escape).join('\n');
+  if (rule.format === 'brief' || !spent) return [{ text }];
+  const messages = report(scoped, query, stamp.date);
+  if (messages[0].chart) messages[0].caption = text;
+  else messages[0].text = text + '\n' + messages[0].text.slice(messages[0].text.indexOf('<pre>'));
+  return messages;
 }
 // Kategori raporunda her çubuk bir harcama gününü temsil eder.
 export function chartSVG({ title, period, data, total }) {

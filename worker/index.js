@@ -17,36 +17,51 @@ const hookKey = (env) => digest('cep-payi/webhook/' + env.BOT_TOKEN);
 const ready = (env) => !!env.BOT_TOKEN && /^\d+$/.test(env.TELEGRAM_USER_ID || '');
 export default {
   async fetch(req, env) {
-    const url = new URL(req.url);
-    const path = url.pathname;
-    if (path === '/health')
-      return json({ service: 'cep-payi', version: '0.1.0', telegram: ready(env), voice: !!env.AI });
-    if (!path.startsWith('/api/') && path !== '/telegram/webhook') return env.ASSETS.fetch(req);
-    if (req.method !== 'POST') return json({ error: 'Bu istek desteklenmiyor.' }, 405);
-    if (!ready(env))
-      return json(
-        { error: 'Telegram bağlantısı henüz kurulmadı. Harcamaların bu cihazda kayıtlı.' },
-        503,
-      );
-    if (path === '/telegram/webhook') {
-      if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== (await hookKey(env)))
-        return json({}, 403);
-    } else {
-      if (
-        req.headers.get('origin') !== url.origin ||
-        !req.headers.get('content-type')?.includes('application/json')
-      )
-        return json({}, 403);
-      if (path.startsWith('/api/link/') && env.LIMITER) {
-        const { success } = await env.LIMITER.limit({
-          key: req.headers.get('CF-Connecting-IP') || 'local',
-        });
-        if (!success) return json({ error: 'Bir dakika sonra yeniden dene.' }, 429);
-      }
-    }
-    return env.ACCOUNT.get(env.ACCOUNT.idFromName('owner:' + env.TELEGRAM_USER_ID)).fetch(req);
+    const origin = req.headers.get('origin');
+    if (
+      !new URL(req.url).pathname.startsWith('/api/') ||
+      !env.PAGES_ORIGIN ||
+      origin !== env.PAGES_ORIGIN
+    )
+      return route(req, env);
+    const result =
+      req.method === 'OPTIONS' ? new Response(null, { status: 204 }) : await route(req, env);
+    const response = new Response(result.body, result);
+    response.headers.set('Access-Control-Allow-Origin', env.PAGES_ORIGIN);
+    response.headers.set('Access-Control-Allow-Methods', 'POST');
+    response.headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    response.headers.set('Vary', 'Origin');
+    return response;
   },
 };
+async function route(req, env) {
+  const url = new URL(req.url);
+  const path = url.pathname;
+  if (path === '/health')
+    return json({ service: 'cep-payi', version: '0.2.0', telegram: ready(env), voice: !!env.AI });
+  if (!path.startsWith('/api/') && path !== '/telegram/webhook') return env.ASSETS.fetch(req);
+  if (req.method !== 'POST') return json({ error: 'Bu istek desteklenmiyor.' }, 405);
+  if (!ready(env))
+    return json({ error: 'Telegram bağlantısı henüz kurulmadı. Harcamaların bu cihazda kayıtlı.' }, 503);
+  if (path === '/telegram/webhook') {
+    if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== (await hookKey(env)))
+      return json({}, 403);
+  } else {
+    if (
+      (req.headers.get('origin') !== url.origin &&
+        (!env.PAGES_ORIGIN || req.headers.get('origin') !== env.PAGES_ORIGIN)) ||
+      !req.headers.get('content-type')?.includes('application/json')
+    )
+      return json({}, 403);
+    if (path.startsWith('/api/link/') && env.LIMITER) {
+      const { success } = await env.LIMITER.limit({
+        key: req.headers.get('CF-Connecting-IP') || 'local',
+      });
+      if (!success) return json({ error: 'Bir dakika sonra yeniden dene.' }, 429);
+    }
+  }
+  return env.ACCOUNT.get(env.ACCOUNT.idFromName('owner:' + env.TELEGRAM_USER_ID)).fetch(req);
+}
 export class Account extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -72,6 +87,9 @@ export class Account extends DurableObject {
       await tg(this.env, 'setMyCommands', {
         commands: [
           { command: 'ozet', description: 'Bu ayın özeti' },
+          { command: 'limit', description: 'Hafta başından beri harcama ve kalan limit' },
+          { command: 'gelirler', description: 'Bu dönemdeki gelirler' },
+          { command: 'alacaklar', description: 'Tahsil edilmeyen alacaklar' },
           { command: 'kategoriler', description: 'Kategoriler' },
           { command: 'tablo', description: 'Harcama tablosu' },
           { command: 'grafik', description: 'Harcama grafiği' },
@@ -148,13 +166,14 @@ export class Account extends DurableObject {
     this.ctx.waitUntil(this.running);
   }
   async sendPending() {
+    this.db.tick();
     await this.db.drain((msg) => deliver(this.env, msg, (chart) => pngChart(chart, wasm, font)));
-    const next = this.db.next();
-    if (next) await this.ctx.storage.setAlarm(Math.max(Date.now() + 1000, next));
+    const next = Math.min(this.db.next() ?? Infinity, this.db.nextEvent() ?? Infinity);
+    if (Number.isFinite(next)) await this.ctx.storage.setAlarm(Math.max(Date.now() + 300, next));
   }
   async alarm() {
     if (this.running) await this.running;
-    if (this.db.next()) {
+    if (this.db.next() || this.db.nextEvent()) {
       this.running = this.sendPending().finally(() => {
         this.running = null;
       });

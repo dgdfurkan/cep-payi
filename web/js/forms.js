@@ -3,10 +3,13 @@ import { icon } from './icons.js';
 import { abortDictation, startDictation, stopDictation, listening, voiceSupported } from './voice.js';
 import { parseExpense, categoryOf } from './parse.js';
 import { amountInput, parseMoney, cats, UID, label, PERIODS, now, money, short } from './domain.js';
-import { model, save } from './store.js';
+import { model, save, connection } from './store.js';
+import { fold, remaining, SPECIAL, add, loan } from './domain.js';
+import { suggestIcon, SYMBOLS, COLORS } from './symbols.js';
+import { localTime } from './repeat.js';
 
 export function tile(code) {
-  const [, glyph, color] = cats(model().prefs)[code] || ['Genel', 'card', '#008568'];
+  const [, glyph, color] = SPECIAL[code] || cats(model().prefs)[code] || ['Genel', 'card', '#008568'];
   return `<span class="tile" style="--c:${color}">${icon(glyph)}</span>`;
 }
 export function categories(selected, all = false) {
@@ -22,14 +25,15 @@ export function chooseCategory(current, callback, all = false) {
     title: 'Kategori seç',
     left: 'Kapat',
     full: false,
-    body: `<div class="cat-grid">${categories(current, all)}</div>`,
+    body: `<div class="cat-grid">${categories(current, all)}<button class="cat" data-key="new"><span class="tile" style="--c:var(--accent)">${icon('plus')}</span>Kategori ekle</button></div>`,
   });
   sh.body.onclick = (e) => {
     const b = e.target.closest('[data-key]');
     if (b) {
       haptic();
       sh.close();
-      callback(b.dataset.key);
+      if (b.dataset.key === 'new') newCategory(callback);
+      else callback(b.dataset.key);
     }
   };
 }
@@ -96,7 +100,7 @@ export function editLimits(key) {
         `<label class="field"><span>${v}</span><input aria-label="${v} limit" inputmode="decimal" data-limit="${k}" placeholder="Sınır yok" value="${amountInput(limits[k])}"><b>TL</b></label>`,
     )
     .join('');
-  editPrefs(
+  const sh = editPrefs(
     key === 'all' ? 'Genel limitler' : label(prefs, key) + ' limitleri',
     `<div class="fields">${rows}</div><p>Kullanmayacağın limitleri boş bırak. Hafta pazartesi günü başlar.</p>`,
     (p, el) => {
@@ -112,19 +116,73 @@ export function editLimits(key) {
       return p;
     },
   );
+  if (prefs.custom[key]) {
+    const b = document.createElement('button');
+    b.className = 'pill-btn large';
+    b.textContent = 'Kategoriyi düzenle';
+    b.onclick = () => {
+      sh.close();
+      newCategory(null, key);
+    };
+    $('.form', sh.body).append(b);
+  }
 }
-export function newCategory(done) {
-  let id = UID();
-  editPrefs(
-    'Yeni kategori',
-    '<input class="single" aria-label="Kategori adı" placeholder="Kategori adı" maxlength="20" autocomplete="off">',
+
+export function newCategory(done, existing) {
+  const id = existing || UID(),
+    current = model().prefs.custom[id];
+  let glyph = current?.[1] || 'card',
+    color = current?.[2] || COLORS[0],
+    picked = !!current,
+    colored = !!current;
+  const sh = editPrefs(
+    existing ? 'Kategoriyi düzenle' : 'Yeni kategori',
+    `
+  <div class="cat-name"><span class="tile"></span><input class="single" aria-label="Kategori adı" placeholder="Kategori adı" maxlength="20" autocomplete="off" value="${esc(current?.[0] || '')}"></div>
+  <p>Bir ad yazdığında uygun bir simge önerilir. Simgeyi ve rengi değiştirebilirsin.</p>
+  <div class="symbol-grid">${Object.entries(SYMBOLS)
+    .map(
+      ([key, [name]]) =>
+        `<button type="button" data-symbol="${key}" aria-label="${name}">${icon(key)}</button>`,
+    )
+    .join('')}</div>
+  <div class="color-grid">${COLORS.map((v, i) => `<button type="button" data-color="${v}" aria-label="${['Turkuaz', 'Yeşil', 'Mavi', 'Mor', 'Pembe', 'Kırmızı', 'Turuncu', 'Kahverengi', 'Gri'][i]}" style="--dot:${v}">${icon('check')}</button>`).join('')}</div>`,
     (p, el) => {
       const title = $('input', el).value.trim();
-      p.custom[id] = [title.charAt(0).toLocaleUpperCase('tr') + title.slice(1)];
+      p.custom[id] = [title.charAt(0).toLocaleUpperCase('tr') + title.slice(1), glyph, color];
       return p;
     },
     () => done?.(id),
   );
+  function paint() {
+    const tile = $('.tile', sh.body);
+    tile.innerHTML = icon(glyph);
+    sh.body.style.setProperty('--c', color);
+    for (const b of $$('[data-symbol]', sh.body))
+      b.setAttribute('aria-pressed', b.dataset.symbol === glyph);
+    for (const b of $$('[data-color]', sh.body))
+      b.setAttribute('aria-pressed', b.dataset.color === color);
+  }
+  $('input', sh.body).oninput = (e) => {
+    if (!picked) glyph = suggestIcon(fold(e.target.value));
+    if (!colored) color = COLORS[SYMBOLS[glyph][3]];
+    paint();
+  };
+  sh.body.onclick = (e) => {
+    const b = e.target.closest('[data-symbol],[data-color]');
+    if (!b) return;
+    if (b.dataset.symbol) {
+      glyph = b.dataset.symbol;
+      picked = true;
+      if (!colored) color = COLORS[SYMBOLS[glyph][3]];
+    } else {
+      color = b.dataset.color;
+      colored = true;
+    }
+    haptic();
+    paint();
+  };
+  paint();
 }
 export function calendar(date, done) {
   const sh = sheet({
@@ -150,10 +208,11 @@ export async function removeEntry(entry) {
   )
     return false;
   await save('remove', entry);
-  toast('Harcama silindi.');
+  toast('Kayıt silindi.');
   return true;
 }
-export function compose({ entry, day, category, dictate = false, onSave } = {}) {
+
+export function compose({ entry, day, category, dictate = false, onSave, kind = 'expense' } = {}) {
   const stamp = now(),
     initial = entry || {
       date: day || stamp.date,
@@ -162,64 +221,170 @@ export function compose({ entry, day, category, dictate = false, onSave } = {}) 
       title: '',
       cents: null,
     };
-  let code = initial.category,
-    manual = Boolean(entry || category),
+  let mode = entry ? (SPECIAL[entry.category] ? entry.category : 'expense') : kind;
+  let code = SPECIAL[initial.category] ? 'diger' : initial.category;
+  let manual = !!(entry || category),
+    fixed = !!(entry || category || kind !== 'expense'),
     dirty = false;
+  const payments = structuredClone(initial.payments || []);
   const voice = voiceSupported();
+  const remind = initial.reminder || { date: add(stamp.date, 1), time: '10:00' };
+  const modes = { expense: 'Harcama', income: 'Gelir', loan: 'Alacak' };
   const sh = sheet({
-    title: entry ? 'Harcamayı düzenle' : 'Harcama ekle',
+    title: entry ? 'Kaydı düzenle' : 'İşlem ekle',
     full: false,
     left: 'Vazgeç',
     onClose: abortDictation,
     body: `<div class="form editor">
+ <div class="seg type-seg" style="--n:3">${Object.entries(modes)
+   .map(([key, t]) => `<button data-kind="${key}" ${entry ? 'disabled' : ''}>${t}</button>`)
+   .join('')}</div>
  ${
    entry
      ? ''
-     : `<div class="speech"><textarea rows="2" maxlength="250" aria-label="Harcama cümlesi" placeholder="Migros’ta 245 lira harcadım."></textarea>${voice ? `<button class="record" aria-label="Konuş">${icon('mic')}</button>` : ''}</div>
+     : `<div class="speech"><textarea rows="2" maxlength="250" aria-label="İşlem cümlesi"></textarea>${voice ? `<button class="record" aria-label="Konuş">${icon('mic')}</button>` : ''}</div>
  <div class="feedback" role="status">${voice ? 'Yaz veya mikrofona dokun.' : 'Yaz veya klavyedeki mikrofonu kullan.'}</div>`
  }
  <div class="fields">
  <label class="field amount"><span>Tutar</span><input aria-label="Tutar" inputmode="decimal" enterkeyhint="done" maxlength="16" placeholder="0,00" value="${amountInput(initial.cents)}"><b>TL</b></label>
- <label class="field"><input class="title" maxlength="64" aria-label="İş yeri veya açıklama" placeholder="İş yeri veya açıklama" value="${esc(initial.title)}"></label>
+ <label class="field"><input class="title" maxlength="64" value="${esc(initial.title)}"></label>
  <button class="field category-field"></button>
  </div>
- <div class="temporal"><label>${icon('cal')}${picker(initial.date)}</label>
+ <div class="sources">${['Maaş', 'Ek iş', 'Prim', 'Kira'].map((x) => `<button class="pill-btn" data-source="${x}">${x}</button>`).join('')}</div>
+ <div class="temporal when"><label>${icon('cal')}${picker(initial.date)}</label>
  <label>${icon('clock')}${picker(initial.time, 'time')}</label></div>
+ <div class="collections"></div>
+ <div class="entry-options"><button data-expand="note" aria-expanded="${!!entry?.note}">${icon('notes')}Not</button>
+ <button data-expand="reminder" aria-expanded="${!!entry?.reminder}">${icon('bell')}Hatırlat</button></div>
+ <textarea class="single memo" aria-label="Not" rows="2" maxlength="240" placeholder="Hatırlamak istediğin ayrıntıları yaz.">${esc(entry?.note || '')}</textarea>
+ <div class="reminder"><div class="temporal"><label>${icon('cal')}${picker(remind.date)}</label><label>${icon('clock')}${picker(remind.time, 'time')}</label></div>
+ <p>${connection().paired ? 'Telegram’da yalnızca sana hatırlatılır.' : 'Bildirim alabilmek için Ayarlar’dan Telegram’a bağlan.'}</p></div>
  <button class="big-btn commit">${icon('check')}Kaydet</button>
- ${entry ? '<button class="delete-link">Harcamayı sil</button>' : ''}
- </div>`,
+ ${entry ? '<button class="delete-link">Kaydı sil</button>' : ''}</div>`,
   });
-  const $e = (s) => $(s, sh.body);
-  const field = $e('textarea'),
-    mic = $e('.record'),
-    feedback = $e('.feedback'),
-    price = $e('.amount input'),
-    name = $e('.title'),
-    date = $e('[type=date]'),
-    time = $e('[type=time]'),
-    submit = $e('.commit');
-  const paint = () => {
-    $e('.category-field').innerHTML =
+  const find = (s) => $(s, sh.body);
+  const field = find('.speech textarea'),
+    mic = find('.record'),
+    feedback = find('.feedback'),
+    price = find('.amount input'),
+    name = find('.title'),
+    date = find('.when [type=date]'),
+    time = find('.when [type=time]'),
+    submit = find('.commit');
+  const expanded = (k) => find('[data-expand=' + k + ']').getAttribute('aria-expanded') === 'true';
+  const left = () => remaining({ cents: parseMoney(price.value) || 0, payments });
+  function collections() {
+    const box = find('.collections');
+    box.hidden = mode !== 'loan';
+    if (box.hidden) return;
+    box.innerHTML = `<p>Verdiğin borç harcama limitinden düşmez.</p>
+  ${payments.map((p, i) => `<div class="pay-line"><span>${short(p.date, true)} · ${money(p.cents)}</span><button aria-label="Tahsilatı kaldır" data-undo="${i}">${icon('x')}</button></div>`).join('')}
+  <div class="pay-line"><strong>${left() === 0 && payments.length ? 'Tahsil edildi' : left() < 0 ? 'Tutarı kontrol et' : 'Kalan · ' + money(left())}</strong><button class="pill-btn" type="button" data-payment ${left() <= 0 ? 'disabled' : ''}>Tahsilat ekle</button></div>`;
+    if (!left() && payments.length)
+      find('[data-expand=reminder]').setAttribute('aria-expanded', 'false');
+    find('.reminder').hidden = !expanded('reminder');
+  }
+  function paint() {
+    find('.type-seg').style.setProperty('--i', Object.keys(modes).indexOf(mode));
+    for (const b of $$('[data-kind]', sh.body)) b.setAttribute('aria-pressed', b.dataset.kind === mode);
+    if (field)
+      field.placeholder = {
+        expense: 'Migros’ta 245 lira harcadım.',
+        income: 'Ek işten 3.000 lira geldi.',
+        loan: 'Deniz’e 2.000 lira borç verdim.',
+      }[mode];
+    name.placeholder = {
+      expense: 'İş yeri veya açıklama',
+      income: 'Gelir kaynağı',
+      loan: 'Kime borç verdin?',
+    }[mode];
+    name.setAttribute('aria-label', name.placeholder);
+    find('.category-field').hidden = mode !== 'expense';
+    find('.category-field').innerHTML =
       tile(code) + `<span>${esc(label(model().prefs, code))}</span>${icon('chevR', 'chev')}`;
-  };
+    find('.sources').hidden = mode !== 'income';
+    find('.memo').hidden = !expanded('note');
+    find('.reminder').hidden = !expanded('reminder');
+    collections();
+  }
   paint();
-  $e('.category-field').onclick = () =>
+  for (const b of $$('[data-kind]', sh.body))
+    b.onclick = () => {
+      mode = b.dataset.kind;
+      fixed = true;
+      haptic();
+      paint();
+    };
+  for (const b of $$('[data-source]', sh.body))
+    b.onclick = () => {
+      name.value = b.dataset.source;
+    };
+  for (const b of $$('[data-expand]', sh.body))
+    b.onclick = () => {
+      const k = b.dataset.expand;
+      if (k === 'reminder' && mode === 'loan' && payments.length && left() === 0)
+        return toast('Bu alacağın tamamı tahsil edildi.');
+      if (k === 'note' && expanded(k) && find('.memo').value.trim()) {
+        find('.memo').focus();
+        return;
+      }
+      b.setAttribute('aria-expanded', !expanded(k));
+      paint();
+      if (expanded(k)) {
+        const el = find(k === 'note' ? '.memo' : '.reminder');
+        if (k === 'note') el.focus();
+        el.scrollIntoView({ block: 'nearest' });
+      }
+    };
+  find('.category-field').onclick = () =>
     chooseCategory(code, (k) => {
       manual = true;
+      fixed = true;
       code = k;
       paint();
     });
   name.oninput = () => {
-    if (!manual) {
+    if (!manual && mode === 'expense') {
       code = categoryOf(name.value, model().prefs);
       paint();
     }
+  };
+  price.oninput = collections;
+  find('.collections').onclick = async (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.undo !== undefined) {
+      if (await confirmDanger('Bu tahsilatı kayıttan çıkarmak istiyor musun?', 'Tahsilatı kaldır')) {
+        payments.splice(Number(b.dataset.undo), 1);
+        paint();
+      }
+      return;
+    }
+    if (!b.hasAttribute('data-payment')) return;
+    if (!date.value || date.value > now().date) return toast('Önce borç verdiğin tarihi kontrol et.');
+    const pay = sheet({
+      title: 'Tahsilat ekle',
+      right: 'Ekle',
+      full: false,
+      body: `<div class="form"><p>Kalan alacak · ${money(left())}</p><div class="fields"><label class="field"><span>Tutar</span><input aria-label="Tahsilat tutarı" inputmode="decimal" value="${amountInput(left())}"><b>TL</b></label><label class="field"><span>Tarih</span>${picker(now().date)}</label></div><p>Tahsilatı ekledikten sonra alacak kaydını kaydet.</p></div>`,
+      onRight: () => {
+        const cents = parseMoney($('[inputmode=decimal]', pay.body).value),
+          d = $('[type=date]', pay.body).value;
+        if (!cents || cents > left()) return toast('Tutar kalan alacağı aşamaz.');
+        if (!d || d < date.value || d > now().date)
+          return toast('Borç verdiğin gün ile bugün arasında bir tarih seç.');
+        payments.push({ date: d, cents });
+        pay.close();
+        paint();
+      },
+    });
   };
   function preview() {
     const result = parseExpense(field.value, model().prefs, stamp, initial.date);
     name.value = result.title;
     price.value = amountInput(result.cents);
-    if (!manual) code = result.category;
+    if (!fixed) mode = SPECIAL[result.category] ? result.category : 'expense';
+    if (!manual && !SPECIAL[result.category]) code = result.category;
     if (!dirty) {
       date.value = result.date;
       updatePicker(date);
@@ -275,22 +440,36 @@ export function compose({ entry, day, category, dictate = false, onSave } = {}) 
     }
     if (!name.value.trim()) {
       name.focus();
-      throw Error('İş yeri veya açıklama yaz.');
+      throw Error(name.placeholder + ' alanını doldur.');
     }
+    const reminder = expanded('reminder')
+      ? { date: find('.reminder [type=date]').value, time: find('.reminder [type=time]').value }
+      : null;
+    if (reminder && (!reminder.date || !reminder.time))
+      throw Error('Hatırlatma tarihini ve saatini seç.');
+    if (
+      reminder &&
+      JSON.stringify(initial.reminder) !== JSON.stringify(reminder) &&
+      localTime(reminder.date, reminder.time) <= Date.now()
+    )
+      throw Error('Hatırlatma için ileri bir saat seç.');
     const item = {
       ...initial,
       title: name.value.trim(),
       cents,
       date: date.value,
       time: time.value,
-      category: code,
+      category: mode === 'expense' ? code : mode,
+      payments,
+      note: find('.memo').value,
+      reminder,
     };
     await save(entry ? 'edit' : 'add', item);
     onSave?.(item);
-    toast(entry ? 'Harcama güncellendi.' : 'Harcama kaydedildi.');
+    toast(modes[mode] + (entry ? ' güncellendi.' : ' kaydedildi.'));
   });
   if (entry)
-    $e('.delete-link').onclick = async () => {
+    find('.delete-link').onclick = async () => {
       try {
         if (await removeEntry(entry)) sh.close();
       } catch (e) {

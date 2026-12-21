@@ -1,4 +1,5 @@
 import { add, cats, cleanText, fold, now, parseMoney, label } from './domain.js';
+import { suggestIcon } from './symbols.js';
 
 const merchants = [
   ['market', /^(migros|m[iı]gros|mikros)$/, 'Migros'],
@@ -33,9 +34,15 @@ const keywords = {
 };
 export function categoryOf(s, prefs) {
   const x = fold(s);
+  const hint = suggestIcon(x);
+  const matches = Object.entries(prefs.custom || {}).filter(([, v]) => v[1] === hint);
   return (
     merchants.find(([, r]) => r.test(x))?.[0] ||
     Object.keys(cats(prefs)).find((k) => fold(label(prefs, k)) === x) ||
+    Object.keys(prefs.custom || {}).find((k) =>
+      (' ' + x + ' ').includes(' ' + fold(label(prefs, k)) + ' '),
+    ) ||
+    (hint === 'users' && matches.length === 1 && fold(matches[0][1][0]) === 'aile' && matches[0][0]) ||
     Object.keys(keywords).find((k) => keywords[k].test(x)) ||
     'diger'
   );
@@ -172,10 +179,31 @@ export function parseExpense(text, prefs, at = now(), selectedDate = at.date) {
     }
     name.push(words[i]);
   }
-  const title = cleanName(name.join(' '), prefs);
+  const hint =
+    /^(?:\/)?gelir(?:\s|$)/.test(fold(text)) ||
+    (!tokens.some((t) => ['harcadim', 'odedim', 'verdim'].includes(t)) &&
+      tokens.some((t) => ['maas', 'maasim', 'maasi', 'yatti', 'kazandim', 'geldi'].includes(t)));
+  const isLoan =
+    /^\/?alacak\s/.test(fold(text)) || (tokens.includes('borc') && tokens.includes('verdim'));
+  const title = cleanName(
+    (isLoan
+      ? name.filter((n) => !['alacak', '/alacak', 'borc', 'olarak'].includes(fold(n)))
+      : hint
+        ? name
+            .filter(
+              (n) =>
+                !['gelir', '/gelir', 'geldi', 'yatti', 'kazandim', 'hesabima', 'olarak'].includes(
+                  fold(n),
+                ),
+            )
+            .map((n) => (['maasim', 'maasi'].includes(fold(n)) ? 'Maaş' : n))
+        : name
+    ).join(' '),
+    prefs,
+  );
   return {
     title,
-    category: categoryOf(title, prefs),
+    category: isLoan ? 'loan' : hint ? 'income' : categoryOf(title, prefs),
     cents: amounts.length === 1 ? amounts[0] : null,
     date,
     time: at.time,
@@ -208,6 +236,10 @@ export function parseReport(raw, prefs, at = now()) {
     )
     .replace(/\s+/g, ' ')
     .trim();
-  const category = key ? Object.keys(cats(prefs)).find((k) => fold(label(prefs, k)) === key) : 'all';
+  const category = /^(gelir|gelirler|gelirlerimi|gelirlerim)$/.test(key)
+    ? 'income'
+    : key
+      ? Object.keys(cats(prefs)).find((k) => fold(label(prefs, k)) === key)
+      : 'all';
   return category ? { category, period, date, format } : null;
 }

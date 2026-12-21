@@ -14,12 +14,14 @@ const types = {
   '.ttf': 'font/ttf',
   '.webmanifest': 'application/manifest+json',
 };
+const base = '/cep-payi/';
 const server = createServer(async (req, res) => {
   try {
-    const path = req.url === '/' ? '/index.html' : req.url;
+    if (!req.url.startsWith(base)) throw Error();
+    const path = req.url === base ? '/index.html' : '/' + req.url.slice(base.length);
     const type = types[extname(path)];
     if (!type || !/^\/(?:[a-z]+\/)?[\w-]+\.\w+$/.test(path)) throw Error();
-    const bytes = await readFile('web' + path);
+    const bytes = await readFile('.wrangler/pages' + path);
     res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' });
     res.end(bytes);
   } catch {
@@ -74,17 +76,17 @@ const shot = async (name, delay = 460) => {
 const fill = (s, v) => p.locator(s).last().fill(v);
 const entry = async (text) => {
   await act('add');
-  await fill('textarea', text);
+  await fill('.speech textarea', text);
   await tap('.commit');
   await wait(370);
 };
 try {
-  await p.goto('http://127.0.0.1:' + port + '/', { waitUntil: 'networkidle' });
+  await p.goto('http://127.0.0.1:' + port + base, { waitUntil: 'networkidle' });
   await p.waitForSelector('.empty-hero');
   await shot('bos');
   await act('add');
   await shot('ekle');
-  await fill('textarea', 'Migros’ta iki yüz kırk beş lira elli kuruş harcadım.');
+  await fill('.speech textarea', 'Migros’ta iki yüz kırk beş lira elli kuruş harcadım.');
   await shot('taslak');
   assert.equal(await p.locator('.title').inputValue(), 'Migros');
   assert.equal(await p.locator('.amount input').inputValue(), '245,50');
@@ -163,6 +165,75 @@ try {
   await p.waitForSelector('.task');
   assert.equal(await p.locator('.task').count(), 4);
   console.log('Çevrimdışı kayıt ve yeniden açma başarılı.');
+
+  await act('tab', 'budget');
+  await act('new-category');
+  await fill('[aria-label="Kategori adı"]', 'Zekât');
+  assert.equal(await p.locator('[data-symbol=charity]').getAttribute('aria-pressed'), 'true');
+  await shot('simge');
+  await tap('[data-sheet=right]');
+  await wait(450);
+  await tap('[data-sheet=close]');
+  await wait(400);
+  await act('ledger', 'income');
+  await tap('[data-record]');
+  await wait(460);
+  await fill('.speech textarea', 'Ek iş 3.000 lira');
+  await shot('gelir');
+  await tap('.commit');
+  await wait(500);
+  await act('add');
+  await fill('.speech textarea', 'Deniz’e 2.000 TL borç verdim');
+  assert.equal(await p.locator('[data-kind=loan]').getAttribute('aria-pressed'), 'true');
+  await tap('[data-expand=note]');
+  await fill('.memo', 'Ay sonunda geri ödeyecek.');
+  await tap('[data-expand=reminder]');
+  await tap('[data-payment]');
+  await fill('[aria-label="Tahsilat tutarı"]', '750');
+  await tap('[data-sheet=right]');
+  await wait(400);
+  assert.match(await p.locator('.collections').innerText(), /1\.250,00 TL/);
+  await shot('alacak');
+  await tap('.commit');
+  await wait(480);
+  await act('tab', 'budget');
+  await shot('hesap', 2500);
+  await act('ledger', 'loan');
+  await shot('alacaklar');
+  assert.match(await p.locator('.register').innerText(), /1\.250,00 TL/);
+  await tap('[data-sheet=close]');
+  await wait(390);
+  await act('plans');
+  await tap('[data-create]');
+  await wait(450);
+  await tap('[data-weekday="3"]');
+  await shot('yeni-plan');
+  await tap('[data-sheet=right]');
+  await wait(450);
+  await tap('[data-create]');
+  await wait(400);
+  await p.locator('[data-select=mode]').selectOption('interval');
+  await p.locator('[data-select=period]').selectOption('month');
+  await p.locator('[data-select=scope]').selectOption('market');
+  await p.locator('[data-select=format]').selectOption('chart');
+  await shot('aralik');
+  await tap('[data-sheet=right]');
+  await wait(400);
+  await shot('planlar', 2500);
+  assert.equal(await p.locator('[data-rule]').count(), 2);
+  await tap('[data-toggle]');
+  await wait(220);
+  assert.equal(await p.locator('[data-toggle]').first().getAttribute('aria-checked'), 'false');
+  await tap('[data-sheet=close]');
+  await wait(420);
+  await p.reload({ waitUntil: 'domcontentloaded' });
+  await p.waitForSelector('.task');
+  assert.equal(await p.locator('.task').count(), 6);
+  await act('tab', 'settings');
+  await act('plans');
+  assert.equal(await p.locator('[data-rule]').count(), 2);
+  assert.equal(await p.locator('[data-toggle]').first().getAttribute('aria-checked'), 'false');
+
   assert.deepEqual(errors, []);
 } catch (e) {
   console.log(await p.locator('body').innerText());

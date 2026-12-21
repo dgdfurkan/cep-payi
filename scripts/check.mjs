@@ -55,10 +55,11 @@ for (const file of files.filter(
 ))
   assert.ok(urls.includes(file.slice(3)), file);
 for (const icon of [...manifest.icons, { src: '/icons/180.png', sizes: '180x180' }]) {
-  const bytes = readFileSync('web' + icon.src);
+  const path = icon.src.replace(/^\./, '');
+  const bytes = readFileSync('web' + path);
   assert.equal(bytes.subarray(1, 4).toString(), 'PNG');
   assert.equal(bytes.readUInt32BE(16) + 'x' + bytes.readUInt32BE(20), icon.sizes);
-  assert.ok(urls.includes(icon.src));
+  assert.ok(urls.includes(path));
 }
 console.log(
   files.length +
