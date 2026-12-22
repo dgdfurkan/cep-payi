@@ -1,10 +1,13 @@
-const CACHE = 'cep-payi-0.2.0';
+const CACHE = 'cep-payi-0.3.0';
 const prefix = self.registration ? new URL(self.registration.scope).pathname.replace(/\/$/, '') : '';
 const shell = [
   '/',
   '/app.css',
   '/manifest.webmanifest',
   '/js/boot.js',
+  '/js/overview.js',
+  '/js/analytics.js',
+  '/js/charts.js',
   '/js/app.js',
   '/js/ui.js',
   '/js/voice.js',
@@ -25,6 +28,7 @@ self.addEventListener('install', (e) =>
     (async () => {
       const cache = await caches.open(CACHE);
       await cache.addAll(shell.map((url) => new Request(url, { cache: 'reload' })));
+      await self.skipWaiting();
     })(),
   ),
 );

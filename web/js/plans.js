@@ -14,23 +14,23 @@ function pick(key, name, choices, value) {
   return `<label class="field"><span>${name}</span><select data-select="${key}" aria-label="${name}">${options(choices, value)}</select></label>`;
 }
 export function plans() {
-  const sh = sheet({ title: 'Bildirim planları', left: 'Kapat', body: '', full: true });
+  const sh = sheet({ title: 'Bildirim Planları', left: 'Kapat', body: '', full: true });
   function draw() {
     const p = model().prefs,
       c = connection(),
       rules = p.schedules || [];
     sh.body.innerHTML = `<div class="form register">
    <div class="delivery">${icon('tg')}<span>${c.paired ? (c.pending || c.error ? 'Değişiklikler henüz sunucuya ulaşmadı.' : 'Özel Telegram sohbetin · İstanbul saati') : 'Planlarını kaydedebilirsin. Bildirim almak için Ayarlar’dan Telegram’a bağlan.'}</span></div>
-   <button class="field" data-receipt role="switch" aria-checked="${p.receipt !== false}"><span>İşlem sonrası bildirim</span><i class="switch"></i></button>
-   <div class="pay-line"><strong>Planlarım</strong><button class="pill-btn" data-create>${icon('plus')}Plan ekle</button></div>
+   <button class="field" data-receipt role="switch" aria-checked="${p.receipt !== false}"><span>İşlem Sonrası Bildirim</span><i class="switch"></i></button>
+   <div class="pay-line"><strong>Planlarım</strong><button class="pill-btn" data-create>${icon('plus')}Plan Ekle</button></div>
    ${!rules.length ? `<p>Haftalık bütçeni her pazar, aylık harcamalarını üç günde bir alabilirsin. Her plan için farklı bir saat seçebilirsin.</p>` : ''}
    ${rules
      .map(
        (r) => `<div class="account-item plan-item" data-rule="${r.id}">
    <button class="plan-open" data-edit><strong>${esc(label(p, r.scope))} · ${WINDOWS[r.period]}</strong>
    <span>${repeatText(r)}</span>
-   <small>${OUTPUTS[r.format]}</small><small>${r.enabled ? 'Sıradaki gönderim · ' : ''}${nextText(r)}</small></button>
-   <button data-toggle class="toggle" role="switch" aria-checked="${r.enabled}" aria-label="Planı etkinleştir"><i class="switch"></i></button></div>`,
+   <small>${OUTPUTS[r.format]}</small><small>${r.enabled ? 'Sıradaki Gönderim · ' : ''}${nextText(r)}</small></button>
+   <button data-toggle class="toggle" role="switch" aria-checked="${r.enabled}" aria-label="Planı Etkinleştir"><i class="switch"></i></button></div>`,
      )
      .join('')}
    <p>Planlar birbirinden bağımsızdır. Düzenlemek veya silmek için plana dokun. Yalnızca sunucuyla eşitlenen kayıtlar rapora girer.</p>
@@ -72,25 +72,25 @@ function editor(existing, done) {
       period: 'week',
       format: 'brief',
     };
-  const kinds = { days: 'Haftanın günleri', interval: 'Gün aralığı' };
+  const kinds = { days: 'Haftanın Günleri', interval: 'Gün Aralığı' };
   const scopes = {
     all: 'Genel',
     ...Object.fromEntries(Object.entries(cats(p)).map(([k, v]) => [k, v[0]])),
   };
   const sh = sheet({
-    title: existing ? 'Planı düzenle' : 'Yeni plan',
+    title: existing ? 'Planı Düzenle' : 'Yeni Plan',
     right: 'Kaydet',
     full: true,
     body: `<div class="form schedule-editor">
- <div class="fields">${pick('period', 'Hesap dönemi', WINDOWS, r.period)}${pick('scope', 'Kategori', scopes, r.scope)}${pick('format', 'İçerik', OUTPUTS, r.format)}</div>
+ <div class="fields">${pick('period', 'Hesap Dönemi', WINDOWS, r.period)}${pick('scope', 'Kategori', scopes, r.scope)}${pick('format', 'İçerik', OUTPUTS, r.format)}</div>
  <div class="fields">${pick('mode', 'Tekrar', kinds, r.mode)}
  <div class="weekday-choices">${DAYS.map((day, i) => `<button data-weekday="${i + 1}" aria-pressed="${r.days.includes(i + 1)}">${day}</button>`).join('')}</div>
- <label class="field interval"><span>Kaç günde bir?</span><input aria-label="Gün aralığı" type="number" inputmode="numeric" min="1" max="365" value="${r.mode === 'days' ? 3 : r.step}"></label>
- <label class="field"><span>İlk tarih</span>${picker(r.start)}</label>
- <label class="field"><span>Gönderim saati</span>${picker(r.time, 'time')}</label></div>
+ <label class="field interval"><span>Kaç günde bir?</span><input aria-label="Gün Aralığı" type="number" inputmode="numeric" min="1" max="365" value="${r.mode === 'days' ? 3 : r.step}"></label>
+ <label class="field"><span>İlk Tarih</span>${picker(r.start)}</label>
+ <label class="field"><span>Gönderim Saati</span>${picker(r.time, 'time')}</label></div>
  <p class="plan-next" aria-live="polite"></p>
  <div class="example"></div>
- ${existing ? '<button class="delete-link" data-drop>Planı sil</button>' : ''}
+ ${existing ? '<button class="delete-link" data-drop>Planı Sil</button>' : ''}
  </div>`,
     onRight: () => storePlan(false),
   });
@@ -116,10 +116,10 @@ function editor(existing, done) {
     try {
       const rule = read();
       next.textContent = rule.enabled
-        ? 'Sıradaki gönderim · ' + nextText(rule) + ' · İstanbul saati'
+        ? 'Sıradaki Gönderim · ' + nextText(rule) + ' · İstanbul saati'
         : 'Bu plan duraklatıldı.';
       box.innerHTML =
-        '<span class="kicker">Şu anki durum</span>' +
+        '<span class="kicker">Şu Anki Durum</span>' +
         snapshot(model(), rule, now())
           .summary.map((s) => '<span>' + esc(s) + '</span>')
           .join('');
@@ -156,7 +156,7 @@ function editor(existing, done) {
     }
     if (
       b.hasAttribute('data-drop') &&
-      (await confirmDanger('Bu bildirim planı silinsin mi?', 'Planı sil'))
+      (await confirmDanger('Bu bildirim planı silinsin mi?', 'Planı Sil'))
     )
       await storePlan(true);
   };

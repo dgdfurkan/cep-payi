@@ -38,11 +38,17 @@ async function route(req, env) {
   const url = new URL(req.url);
   const path = url.pathname;
   if (path === '/health')
-    return json({ service: 'cep-payi', version: '0.2.0', telegram: ready(env), voice: !!env.AI });
+    return json({ service: 'cep-payi', version: '0.3.0', telegram: ready(env), voice: !!env.AI });
   if (!path.startsWith('/api/') && path !== '/telegram/webhook') return env.ASSETS.fetch(req);
   if (req.method !== 'POST') return json({ error: 'Bu istek desteklenmiyor.' }, 405);
   if (!ready(env))
-    return json({ error: 'Telegram bağlantısı henüz kurulmadı. Harcamaların bu cihazda kayıtlı.' }, 503);
+    return json(
+      {
+        code: 'BOT_SETUP',
+        error: 'Telegram botunun kurulumu tamamlanmadı. Kayıtların bu cihazda saklanıyor.',
+      },
+      503,
+    );
   if (path === '/telegram/webhook') {
     if (req.headers.get('X-Telegram-Bot-Api-Secret-Token') !== (await hookKey(env)))
       return json({}, 403);
@@ -133,11 +139,11 @@ export class Account extends DurableObject {
         if (start)
           return db.enqueue({
             text:
-              '<b>Cihaz kodu · ' +
+              '<b>Cihaz Kodu · ' +
               pass.device +
               '</b>\n\nYalnızca Cep Payı ayarlarında aynı kodu görüyorsan onayla. Bu cihaz harcamalarını görebilecek ve değiştirebilecek.',
             reply_markup: buttons([
-              ['Cihazı bağla', 'pair:' + code],
+              ['Cihazı Bağla', 'pair:' + code],
               ['Reddet', 'reject:' + code],
             ]),
           });

@@ -101,9 +101,9 @@ export class Ledger {
           const e = state.entries.find((e) => e.id === key);
           if (!e?.reminder || (loan(e) && !remaining(e))) continue;
           const text = [
-            loan(e) ? '<b>Alacak hatırlatması</b>' : '<b>Kayıt hatırlatması</b>',
+            loan(e) ? '<b>Alacak Hatırlatması</b>' : '<b>Kayıt Hatırlatması</b>',
             escape(e.title) + ' · ' + money(e.cents),
-            loan(e) ? 'Kalan alacak · ' + money(remaining(e)) : null,
+            loan(e) ? 'Kalan Alacak · ' + money(remaining(e)) : null,
           ]
             .filter(Boolean)
             .join('\n');
@@ -194,7 +194,7 @@ export class Ledger {
           const c = Object.entries(cats(p)),
             rows = [];
           while (c.length) rows.push(c.splice(0, 2).map(([k, v]) => [v[0], 'set:' + id + ':' + k]));
-          return this.enqueue({ text: 'Kategori seç', edit: mid, reply_markup: buttons(...rows) });
+          return this.enqueue({ text: 'Kategori Seç', edit: mid, reply_markup: buttons(...rows) });
         }
         if (action === 'set' && Object.hasOwn(cats(p), value))
           return saveDraft({ ...active, category: value }, mid);

@@ -1,5 +1,15 @@
 // Satır içi SVG ikonlar (24×24, çizgi). currentColor ile renklenir.
 const P = {
+  sliders:
+    '<path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/>',
+  search: '<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/>',
+  plotring:
+    '<circle cx="12" cy="12" r="8" stroke-width="4" stroke-dasharray="10 3 17 3 14 4" stroke-linecap="butt"/>',
+  plotpie:
+    '<path d="M10 3a9 9 0 1 0 11 11H10Z"/><path d="M14 2v8h8a9 9 0 0 0-8-8Z" fill="currentColor"/>',
+  plotbar: '<path d="M4 5h10M4 12h16M4 19h7" stroke-width="3.4"/>',
+  plotcolumn: '<path d="M5 19V9m7 10V4m7 15v-7" stroke-width="3.5"/>',
+  plotline: '<path d="M2 17l7-8 5 5 7-9M15 5h6v6"/>',
   charity:
     '<path d="M3 13h3l2-2h4.6a2 2 0 0 1 0 4H10m4 0 5-2.5c2-.8 3 1.5 1.5 2.7L13 20H9l-3-2H3zm3 0v5M14 9S8.5 6 10 3.5Q11.5 1 14 3.6 16.5 1 18 3.5 19.5 6 14 9Z"/>',
   mosque:

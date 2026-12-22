@@ -82,6 +82,7 @@ async function request(path, data = {}, token = record.token) {
   if (!response.ok)
     throw Object.assign(Error(result.error || 'İşlem başarısız oldu.'), {
       status: response.status,
+      code: result.code,
       remote: result.state,
     });
   return result;

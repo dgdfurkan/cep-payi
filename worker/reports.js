@@ -26,10 +26,10 @@ export function summary(state, e, heading = '') {
     return [
       heading,
       '🤝 <b>' + escape(e.title) + ' · ' + money(e.cents) + '</b>',
-      'Verilen borç · ' + fmtDate(e.date) + ' · ' + e.time,
+      'Verilen Borç · ' + fmtDate(e.date) + ' · ' + e.time,
       state.entries.some((x) => x.id === e.id)
         ? remaining(e)
-          ? 'Kalan alacak · ' + money(remaining(e))
+          ? 'Kalan Alacak · ' + money(remaining(e))
           : 'Tamamı tahsil edildi.'
         : null,
       state.entries.some((x) => x.id === e.id) && e.reminder
@@ -57,7 +57,7 @@ export function summary(state, e, heading = '') {
   for (const scope of ['all', e.category]) {
     const rows = amounts.filter((x) => x.scope === scope);
     if (!rows.length) continue;
-    lines.push('', scope === 'all' ? '<b>Genel limitler</b>' : '<b>' + escape(c[0]) + ' limitleri</b>');
+    lines.push('', scope === 'all' ? '<b>Genel Limitler</b>' : '<b>' + escape(c[0]) + ' Limitleri</b>');
     for (const row of rows) lines.push(row.name + ' · ' + money(row.limit) + ' · ' + balance(row.left));
   }
   return lines.join('\n');
@@ -66,10 +66,10 @@ export function draftView(state, e) {
   return {
     text:
       (loan(e)
-        ? '<b>Alacak taslağı</b>\n\n🤝'
+        ? '<b>Alacak Taslağı</b>\n\n🤝'
         : e.category === 'income'
-          ? '<b>Gelir taslağı</b>\n\n💰'
-          : '<b>Harcama taslağı</b>\n\n' + cats(state.prefs)[e.category][3]) +
+          ? '<b>Gelir Taslağı</b>\n\n💰'
+          : '<b>Harcama Taslağı</b>\n\n' + cats(state.prefs)[e.category][3]) +
       ' ' +
       escape(e.title) +
       ' · <b>' +
@@ -86,7 +86,7 @@ export function draftView(state, e) {
         ['Kaydet', 'ok:' + e.id],
         ['Vazgeç', 'cancel:' + e.id],
       ],
-      [[SPECIAL[e.category] ? 'Harcamaya çevir' : 'Kategori seç', 'cat:' + e.id]],
+      [[SPECIAL[e.category] ? 'Harcamaya Çevir' : 'Kategori Seç', 'cat:' + e.id]],
     ),
   };
 }
@@ -95,7 +95,7 @@ function compact(k) {
 }
 export function report(state, q, through) {
   const entries = select(state, q.date, q.period, q.category);
-  const title = q.category === 'all' ? 'Tüm harcamalar' : label(state.prefs, q.category);
+  const title = q.category === 'all' ? 'Tüm Harcamalar' : label(state.prefs, q.category);
   const dates = range(state.prefs, q.date, q.period);
   const period = span(through ? { from: dates.from, to: through } : dates);
   const total = sum(entries);

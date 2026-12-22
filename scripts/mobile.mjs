@@ -17,13 +17,25 @@ const types = {
 const base = '/cep-payi/';
 const server = createServer(async (req, res) => {
   try {
+    if (req.url === '/api/link/start') {
+      res.writeHead(503, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ code: 'BOT_SETUP', error: 'Bot kurulumu eksik.' }));
+      return;
+    }
     if (!req.url.startsWith(base)) throw Error();
-    const path = req.url === base ? '/index.html' : '/' + req.url.slice(base.length);
+    const { pathname } = new URL(req.url, 'http://localhost');
+    const path = pathname === base ? '/index.html' : '/' + pathname.slice(base.length);
     const type = types[extname(path)];
     if (!type || !/^\/(?:[a-z]+\/)?[\w-]+\.\w+$/.test(path)) throw Error();
     const bytes = await readFile('.wrangler/pages' + path);
     res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' });
-    res.end(bytes);
+    res.end(
+      path === '/index.html'
+        ? bytes
+            .toString()
+            .replace(/<meta name="cep-api" content="[^"]*"/, '<meta name="cep-api" content=""')
+        : bytes,
+    );
   } catch {
     res.writeHead(404);
     res.end();
@@ -97,6 +109,10 @@ try {
   await entry('Starbucks 115 lira');
   await entry('Dün Migros 756,25 TL');
   await act('tab', 'budget');
+  const periodIs = async (id) =>
+    assert.equal(await p.locator('[data-act=period][aria-pressed=true]').getAttribute('data-id'), id);
+  await periodIs('day');
+  await act('period', 'month');
   await act('limit', 'all');
   await fill('[data-limit=day]', '1000');
   await fill('[data-limit=week]', '5.000');
@@ -108,23 +124,108 @@ try {
   await fill('[data-limit=month]', '3600');
   await tap('[data-sheet=right]');
   await wait(2400);
+  const scrollHome = () => p.locator('.view').evaluate((el) => (el.scrollTop = 0));
+  await scrollHome();
   await shot('butce');
   await act('tab', 'home');
+  await periodIs('month');
   await act('today');
+  await act('period', 'day');
   await shot('ana');
   await p.setViewportSize({ width: 390, height: 844 });
   await shot('genis');
   assert.equal(await p.locator('.money').count(), 3);
-  await act('tab', 'report');
+  await act('show-report');
+  await periodIs('day');
+  await act('period', 'month');
+  assert.equal(await p.locator('.report-page h2').innerText(), 'Aylık Harcama');
+  assert.equal(await p.locator('.report-title strong').innerText(), 'Toplam Harcama');
   await shot('ozet');
-  await act('breakdown', 'market');
-  await shot('grafik');
-  assert.match(await p.locator('.total').innerText(), /1\.001,75 TL/);
+  const totalIs = async (value) =>
+    assert.equal((await p.locator('.report-sum .total').innerText()).replace(/\s/g, ' '), value + ' TL');
+  await totalIs('1.636,75');
+  await tap('.group-lines button');
+  await shot('ayrinti');
+  assert.equal(await p.locator('.report-details tbody tr').count(), 2);
+  await tap('[data-sheet=close]');
+  await wait(400);
+  await scrollHome();
+  await act('shape', 'pie');
+  await shot('pasta');
+  await tap('.sector path');
+  await p.waitForSelector('.report-details');
+  await tap('[data-sheet=close]');
+  await wait(390);
+  await scrollHome();
+  await act('shape', 'column');
+  await shot('sutun');
+  await p.locator('[data-report-group]').selectOption('merchant');
+  await act('shape', 'bar');
+  await shot('cubuk');
+  await act('shape', 'line');
+  await shot('cizgi');
+  await act('accumulate');
+  assert.equal(await p.locator('[data-act=accumulate]').getAttribute('aria-pressed'), 'true');
+  await act('shape', 'ring');
+  await p.locator('[data-report-group]').selectOption('category');
+  await act('report-filter');
+  await tap('[data-pick=market]');
+  await tap('[data-rule-mode=exclude]');
+  assert.match(await p.locator('.matches').innerText(), /635,00 TL/);
+  await tap('[data-rule-mode=include]');
+  await fill('[data-min]', '800');
+  await fill('[data-max]', '350');
+  assert.ok(await p.locator('[data-sheet=right]').isDisabled());
+  await fill('[data-min]', '12,50');
+  await fill('[data-max]', '1000');
+  await fill('input[type=search]', 'migros');
+  await p.locator('.report-query [type=date]').first().fill('2027-01-05');
+  assert.match(await p.locator('.matches').innerText(), /245,50 TL/);
+  await tap('[data-reset]');
+  await tap('[data-pick=market]');
+  await shot('filtre');
+  await tap('[data-sheet=right]');
+  await wait(420);
+  await totalIs('1.001,75');
   await act('mode', 'table');
-  await shot('liste');
-  assert.equal(await p.locator('.task').count(), 2);
+  await shot('tablo');
+  assert.equal(await p.locator('.tx-table tbody tr').count(), 2);
+  await p.locator('[data-report-sort]').selectOption('high');
+  assert.match(await p.locator('.tx-table td:nth-child(2)').first().innerText(), /756,25 TL/);
+  await p.locator('[data-report-sort]').selectOption('recent');
+  await tap('.omit');
+  await totalIs('756,25');
+  await shot('haric');
+  await act('mode', 'chart');
+  await totalIs('756,25');
+  await act('mode', 'table');
+  const file = p.waitForEvent('download');
+  await act('report-export');
+  const content = await readFile(await (await file).path(), 'utf8');
+  assert.ok(content.includes('756,25') && !content.includes('245,50'));
+  await act('include-all');
+  await totalIs('1.001,75');
+  await act('reports-reset');
+  await totalIs('1.636,75');
+  await act('mode', 'chart');
+  await p.reload({ waitUntil: 'networkidle' });
+  await periodIs('month');
+  assert.equal(await p.locator('.task').count(), 5);
+  await act('period', 'week');
+  await act('tab', 'budget');
+  await periodIs('week');
+  await act('period', 'day');
   await act('tab', 'settings');
   await shot('ayarlar');
+  await act('link');
+  await tap('.action-sheet [data-i="0"]');
+  await p.waitForSelector('[data-try-link]');
+  await shot('kurulum');
+  await tap('[data-open-plans]');
+  await wait(420);
+  await p.waitForSelector('[data-create]');
+  await tap('[data-sheet=close]');
+  await wait(390);
   await act('dates');
   await shot('tarihler');
   await tap('[data-sheet=close]');
@@ -135,6 +236,14 @@ try {
   await shot('koyu');
   await p.setViewportSize({ width: 320, height: 568 });
   await shot('dar');
+  await act('tab', 'report');
+  await periodIs('day');
+  await shot('dar-ozet');
+  await act('period', 'week');
+  await act('shape', 'line');
+  await shot('dar-cizgi');
+  await act('period', 'day');
+  await act('tab', 'home');
   await act('add');
   await shot('dar-ekle');
   await tap('[data-sheet=close]');
@@ -168,9 +277,23 @@ try {
 
   await act('tab', 'budget');
   await act('new-category');
-  await fill('[aria-label="Kategori adı"]', 'Zekât');
+  await fill('[aria-label="Kategori Adı"]', 'Zekât');
   assert.equal(await p.locator('[data-symbol=charity]').getAttribute('aria-pressed'), 'true');
+  const currentColor = () =>
+    p
+      .locator('.cat-name .tile')
+      .evaluate((el) => [getComputedStyle(el).color, el.style.getPropertyValue('--c')]);
+  const originalColor = await currentColor();
+  await tap('.cat-name .tile');
+  assert.deepEqual(await currentColor(), originalColor);
   await shot('simge');
+  await tap('[data-swatch][aria-pressed=false]');
+  const changed = await currentColor();
+  assert.notDeepEqual(changed, originalColor);
+  await tap('.cat-name .tile');
+  await tap('.cat-name input');
+  assert.deepEqual(await currentColor(), changed);
+  assert.equal(await p.locator('[data-swatch][aria-pressed=true]').count(), 1);
   await tap('[data-sheet=right]');
   await wait(450);
   await tap('[data-sheet=close]');
@@ -189,7 +312,7 @@ try {
   await fill('.memo', 'Ay sonunda geri ödeyecek.');
   await tap('[data-expand=reminder]');
   await tap('[data-payment]');
-  await fill('[aria-label="Tahsilat tutarı"]', '750');
+  await fill('[aria-label="Tahsilat Tutarı"]', '750');
   await tap('[data-sheet=right]');
   await wait(400);
   assert.match(await p.locator('.collections').innerText(), /1\.250,00 TL/);
@@ -236,7 +359,8 @@ try {
 
   assert.deepEqual(errors, []);
 } catch (e) {
-  console.log(await p.locator('body').innerText());
+  console.log((await p.locator('body').innerText()).slice(-750));
+  await p.screenshot({ path: folder + '/hata.png', scale: 'css' });
   throw e;
 } finally {
   if (server.listening) server.close();

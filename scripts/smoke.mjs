@@ -19,52 +19,66 @@ function moduleFile(type, ext) {
 const sent = [];
 let secret,
   webHook = 'https://diger.test/webhook';
-const mf = new Miniflare(
-  convertV4MiniflareOptions({
-    modulesRoot: dir,
-    modules: [
-      moduleFile('ESModule', '.js'),
-      moduleFile('CompiledWasm', '.wasm'),
-      moduleFile('Data', '.ttf'),
-    ],
-    compatibilityDate: '2026-11-16',
-    bindings: {
-      BOT_TOKEN: 'test',
-      TELEGRAM_USER_ID: '42',
-      APP_ORIGIN: origin,
-      PAGES_ORIGIN: 'https://example.github.io',
-    },
-    durableObjects: { ACCOUNT: { className: 'Account', useSQLite: true } },
-    outboundService: async (req) => {
-      const url = new URL(req.url);
-      assert.equal(url.origin, 'https://api.telegram.org');
-      const method = url.pathname.split('/').pop();
-      let body;
-      if (method === 'sendPhoto') {
-        const form = await req.formData();
-        const photo = form.get('photo');
-        body = {
-          chat_id: form.get('chat_id'),
-          caption: form.get('caption'),
-          mime: photo.type,
-          png: Buffer.from(await photo.arrayBuffer()),
-        };
-      } else body = await req.json();
-      if (method === 'setWebhook') {
-        webHook = body.url;
-        secret = body.secret_token;
-      }
-      sent.push({ method, ...body });
-      const result =
-        method === 'getMe'
-          ? { username: 'cep_payi_test_bot' }
-          : method === 'getWebhookInfo'
-            ? { url: webHook }
-            : { message_id: sent.length };
-      return Response.json({ ok: true, result });
-    },
-  }),
-);
+const createWorker = (configured) =>
+  new Miniflare(
+    convertV4MiniflareOptions({
+      modulesRoot: dir,
+      modules: [
+        moduleFile('ESModule', '.js'),
+        moduleFile('CompiledWasm', '.wasm'),
+        moduleFile('Data', '.ttf'),
+      ],
+      compatibilityDate: '2026-11-16',
+      bindings: {
+        ...(configured ? { BOT_TOKEN: 'test', TELEGRAM_USER_ID: '42' } : {}),
+        APP_ORIGIN: origin,
+        PAGES_ORIGIN: 'https://example.github.io',
+      },
+      durableObjects: { ACCOUNT: { className: 'Account', useSQLite: true } },
+      outboundService: async (req) => {
+        const url = new URL(req.url);
+        assert.equal(url.origin, 'https://api.telegram.org');
+        const method = url.pathname.split('/').pop();
+        let body;
+        if (method === 'sendPhoto') {
+          const form = await req.formData();
+          const photo = form.get('photo');
+          body = {
+            chat_id: form.get('chat_id'),
+            caption: form.get('caption'),
+            mime: photo.type,
+            png: Buffer.from(await photo.arrayBuffer()),
+          };
+        } else body = await req.json();
+        if (method === 'setWebhook') {
+          webHook = body.url;
+          secret = body.secret_token;
+        }
+        sent.push({ method, ...body });
+        const result =
+          method === 'getMe'
+            ? { username: 'cep_payi_test_bot' }
+            : method === 'getWebhookInfo'
+              ? { url: webHook }
+              : { message_id: sent.length };
+        return Response.json({ ok: true, result });
+      },
+    }),
+  );
+const unconfigured = createWorker(false);
+try {
+  const response = await unconfigured.dispatchFetch(origin + '/api/link/start', {
+    method: 'POST',
+    headers: { origin: 'https://example.github.io', 'content-type': 'application/json' },
+    body: '{}',
+  });
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).code, 'BOT_SETUP');
+  assert.equal(sent.length, 0);
+} finally {
+  await unconfigured.dispose();
+}
+const mf = createWorker(true);
 async function expectMessage(find) {
   for (let i = 0; i < 80; i++) {
     const item = sent.find(find);
@@ -127,7 +141,7 @@ try {
   assert.deepEqual(await api('link/check'), { linked: false, active: true });
   await api('sync', {}, 401);
   await post(hook, message(start, 3), secret);
-  const pair = await expectMessage((m) => m.text?.includes('Cihaz kodu'));
+  const pair = await expectMessage((m) => m.text?.includes('Cihaz Kodu'));
   assert.ok(pair.text.includes(link.device));
   await api('sync', {}, 401);
   await post(hook, callback(pair.reply_markup.inline_keyboard[0][0].callback_data, 30), secret);
@@ -153,13 +167,13 @@ try {
   const event = message('Dün Migros 756,25 TL', 4);
   await post(hook, event, secret);
   await post(hook, event, secret);
-  const draft = await expectMessage((m) => m.text?.includes('Harcama taslağı'));
+  const draft = await expectMessage((m) => m.text?.includes('Harcama Taslağı'));
   const confirm = callback(draft.reply_markup.inline_keyboard[0][0].callback_data, 5);
   await post(hook, confirm, secret);
   await post(hook, confirm, secret);
   await expectMessage((m) => m.method === 'editMessageText' && m.text?.includes('756,25 TL'));
   assert.equal((await api('sync')).state.entries.length, 2);
-  assert.equal(sent.filter((x) => x.text?.includes('Harcama taslağı')).length, 1);
+  assert.equal(sent.filter((x) => x.text?.includes('Harcama Taslağı')).length, 1);
   console.log('PWA kaydı, limit bildirimi, Telegram taslağı ve yinelenen istekler geçti.');
   await post(hook, message('Market', 6), secret);
   const photo = await expectMessage((m) => m.method === 'sendPhoto');
@@ -182,7 +196,7 @@ try {
     reminder: { date: '2020-01-05', time: '17:00' },
   });
   await api('sync', { op: loan });
-  const due = await expectMessage((m) => m.text?.includes('Alacak hatırlatması'));
+  const due = await expectMessage((m) => m.text?.includes('Alacak Hatırlatması'));
   assert.match(due.text, /1\.250,00 TL/);
   const latest = (await api('sync')).state.prefs;
   latest.schedules = [

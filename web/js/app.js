@@ -1,4 +1,4 @@
-import { $, esc, toast, sheet, applyTheme, haptic, confirmDanger, row } from './ui.js';
+import { $, esc, toast, sheet, applyTheme, haptic, actions, confirmDanger, row } from './ui.js';
 import { icon } from './icons.js';
 import {
   openStore,
@@ -21,7 +21,6 @@ import {
   label,
   select,
   sum,
-  series,
   range,
   span,
   balance,
@@ -42,6 +41,7 @@ import { income, loan, expense, remaining, cashflow } from './domain.js';
 import { plans } from './plans.js';
 import { repeatText, WINDOWS } from './repeat.js';
 
+import { createOverview } from './overview.js';
 const tabs = {
   home: ['Hareketler', 'plan'],
   budget: ['Bütçe', 'card'],
@@ -54,7 +54,7 @@ const colors = [
   ['indigo', 'İndigo', '#5140c8', '#7c6cf2'],
   ['mor', 'Mor', '#6b2fd3', '#9a6bff'],
   ['mavi', 'Mavi', '#0b57d0', '#3b8bff'],
-  ['gunbatimi', 'Gün batımı', '#b8430d', '#fb7a2b'],
+  ['gunbatimi', 'Gün Batımı', '#b8430d', '#fb7a2b'],
 ];
 const main = $('#main'),
   nav = $('nav');
@@ -62,14 +62,30 @@ let tab = 'home',
   selected = now().date,
   period = 'day',
   category = 'all',
-  view = 'chart',
   oldDay = selected;
 let appearance;
 try {
+  const chosen = localStorage.getItem('cep-payi-period');
+  if (Object.hasOwn(PERIODS, chosen)) period = chosen;
   appearance = JSON.parse(localStorage.getItem('cep-payi-theme'));
 } catch {}
 appearance ??= { color: 'yesil', mode: 'light' };
 const day = () => now().date;
+const detail = createOverview({
+  read: () => ({ state: model(), selected, period }),
+  render,
+  edit: (id) => {
+    const entry = model().entries.find((e) => e.id === id);
+    if (entry) enter({ entry });
+  },
+});
+main.addEventListener('change', (e) => detail.change(e.target));
+main.addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('svg [role=button][data-act]')) {
+    e.preventDefault();
+    action(e.target).catch((err) => toast(err.message));
+  }
+});
 const seg = (act, options, current) =>
   `<div class="seg" style="--n:${Object.keys(options).length};--i:${Object.keys(options).indexOf(current)}">${Object.entries(
     options,
@@ -84,21 +100,21 @@ const head = (title, info = '') =>
 const little = (act, ic, title, extra = '') =>
   `<button class="round" data-act="${act}" aria-label="${title}" ${extra}>${icon(ic)}</button>`;
 function bar() {
-  return `<header class="appbar"><h1>${tab === 'home' ? '<img src="./icons/180.png" alt="">Cep Payı' : tabs[tab][0]}</h1>
- <div class="appbar-r">${tab !== 'settings' ? `${selected !== day() ? '<button class="pill-btn" data-act="today">Bugün</button>' : ''}${little('calendar', 'cal', 'Tarihe git')}` : ''}
- ${tab === 'home' ? little('filter', 'cart', 'Kategori seç') : ''}
- ${tab === 'budget' ? little('new-category', 'plus', 'Kategori ekle') : ''}</div></header>`;
+  return `<header class="appbar"><h1>${tab === 'home' ? '<img src="./icons/180.png?v=3" alt="">Cep Payı' : tabs[tab][0]}</h1>
+ <div class="appbar-r">${tab !== 'settings' ? `${selected !== day() ? '<button class="pill-btn" data-act="today">Bugün</button>' : ''}${little('calendar', 'cal', 'Tarihe Git')}` : ''}
+ ${tab === 'home' ? little('filter', 'cart', 'Kategori Seç') : ''}
+ ${tab === 'budget' ? little('new-category', 'plus', 'Kategori Ekle') : ''}</div></header>`;
 }
 function strip() {
   const monday = add(selected, -((new Date(selected + 'T12:00:00Z').getUTCDay() + 6) % 7));
   const dates = new Set(model().entries.map((e) => e.date));
-  return `<div class="strip-wrap">${little('prev', 'chevL', 'Önceki hafta')}<div class="strip">${Array.from(
+  return `<div class="strip-wrap">${little('prev', 'chevL', 'Önceki Hafta')}<div class="strip">${Array.from(
     { length: 7 },
     (_, i) => {
       const d = add(monday, i);
       return `<button class="day ${d === selected ? 'sel' : ''} ${d === day() ? 'today' : ''} ${dates.has(d) ? 'has' : ''}" data-act="day" data-id="${d}" aria-label="${short(d, true)}" aria-pressed="${d === selected}"><span class="dn">${dayName(d, 'short')}</span><span class="dd">${Number(d.slice(-2))}</span><span class="dot"></span></button>`;
     },
-  ).join('')}</div>${little('next', 'chevR', 'Sonraki hafta')}</div>`;
+  ).join('')}</div>${little('next', 'chevR', 'Sonraki Hafta')}</div>`;
 }
 function top() {
   const name = dayName(selected);
@@ -107,17 +123,17 @@ function top() {
     period === 'day'
       ? short(selected, selected.slice(0, 4) !== day().slice(0, 4))
       : period === 'week'
-        ? 'Haftalık harcama'
-        : 'Aylık harcama';
-  return `<div class="hero"><div><span class="kicker">${period === 'day' ? [current, name].filter(Boolean).join(' · ') : 'Seçili dönem'}</span><h2>${date}</h2></div>
- ${tab !== 'budget' && (category !== 'all' || tab === 'report') ? `<button class="pill-btn filter" data-act="filter">${esc(category === 'all' ? 'Tümü' : label(model().prefs, category))}${icon('chevD')}</button>` : ''}</div>
+        ? 'Haftalık Harcama'
+        : 'Aylık Harcama';
+  return `<div class="hero"><div><span class="kicker">${period === 'day' ? [current, name].filter(Boolean).join(' · ') : 'Seçili Dönem'}</span><h2>${date}</h2></div>
+ ${tab === 'report' ? detail.filterButton() : tab === 'home' && category !== 'all' ? `<button class="pill-btn filter" data-act="filter">${esc(label(model().prefs, category))}${icon('chevD')}</button>` : ''}</div>
  ${seg('period', { day: 'Gün', week: 'Hafta', month: 'Ay' }, period)}
- ${period === 'day' ? strip() : `<div class="range">${little('prev', 'chevL', 'Önceki dönem')}<button data-act="calendar">${span(range(model().prefs, selected, period))}</button>${little('next', 'chevR', 'Sonraki dönem')}</div>`}`;
+ ${period === 'day' ? strip() : `<div class="range">${little('prev', 'chevL', 'Önceki Dönem')}<button data-act="calendar">${span(range(model().prefs, selected, period))}</button>${little('next', 'chevR', 'Sonraki Dönem')}</div>`}`;
 }
 function progress(k, spent, limit) {
   const left = limit - spent;
   return `<button data-act="limit" data-id="${k}" class="progress ${left < 0 ? 'over' : ''}">
- <div class="progress-h"><span>${PERIODS[period]} limit</span><b>${balance(left)}</b></div>
+ <div class="progress-h"><span>${PERIODS[period]} Limit</span><b>${balance(left)}</b></div>
  <div class="track"><i style="width:${Math.min(100, (spent * 100) / limit)}%"></i></div>
  <div class="amounts"><span>${money(spent)} harcandı</span><span>${money(limit)}</span></div></button>`;
 }
@@ -126,19 +142,19 @@ function list(entries) {
     .map(
       (e) => `<div class="movement" data-row="${e.id}">
  <button class="task" data-act="edit" data-id="${e.id}">${tile(e.category)}
- <span class="detail"><strong>${esc(e.title)}</strong><small>${esc(label(model().prefs, e.category))} · ${period === 'day' ? e.time : short(e.date)}${loan(e) ? ' · ' + (remaining(e) ? 'Kalan ' + money(remaining(e)) : 'Tahsil edildi') : ''}</small>
+ <span class="detail"><strong>${esc(e.title)}</strong><small>${esc(label(model().prefs, e.category))} · ${period === 'day' ? e.time : short(e.date)}${loan(e) ? ' · ' + (remaining(e) ? 'Kalan ' + money(remaining(e)) : 'Tahsil Edildi') : ''}</small>
  ${e.note ? `<small class="memo-line">${esc(e.note)}</small>` : ''}${e.reminder ? `<small class="memo-line">${icon('bell')} ${short(e.reminder.date)} · ${e.reminder.time}</small>` : ''}</span>
  <b class="money ${income(e) ? 'positive' : loan(e) ? 'credit' : ''}">${income(e) ? '+' : ''}${money(e.cents)}</b></button>
- <button class="swipe-delete" data-act="remove" data-id="${e.id}" aria-label="Kaydı sil">${icon('trash')}Sil</button></div>`,
+ <button class="swipe-delete" data-act="remove" data-id="${e.id}" aria-label="Kaydı Sil">${icon('trash')}Sil</button></div>`,
     )
     .join('')}</div>`;
 }
 function empty() {
   return `<div class="empty-hero"><i class="aura a1"></i><i class="aura a2"></i>
  <div class="sun"><span>${icon('card')}</span></div>
- <h3>${category !== 'all' ? 'Kayıt bulunamadı' : period === 'day' && day() === selected ? 'Bugün harcama yok' : 'Bu dönemde harcama yok'}</h3>
+ <h3>${category !== 'all' ? 'Kayıt Bulunamadı' : period === 'day' && day() === selected ? 'Bugün Harcama Yok' : 'Bu Dönemde Harcama Yok'}</h3>
  <p>${category !== 'all' ? 'Başka bir kategori seçebilirsin.' : 'İş yerini ve tutarı yazabilir ya da söyleyebilirsin.'}</p>
- <button class="pill-primary" data-act="add">${icon('plus')}Harcama ekle</button></div>`;
+ <button class="pill-primary" data-act="add">${icon('plus')}Harcama Ekle</button></div>`;
 }
 function home() {
   const s = model(),
@@ -150,12 +166,13 @@ function home() {
     (limit
       ? progress(category, spent, limit)
       : entries.length
-        ? `<button class="progress" data-act="limit" data-id="${category}"><div class="progress-h"><span>Toplam harcama</span><b>Limit belirle</b></div><strong class="total">${money(spent)}</strong></button>`
+        ? `<button class="progress" data-act="limit" data-id="${category}"><div class="progress-h"><span>Toplam Harcama</span><b>Limit Belirle</b></div><strong class="total">${money(spent)}</strong></button>`
         : '') +
     (entries.length
-      ? head('Hareketler', entries.length + ' işlem') + list(entries)
+      ? `<div class="sec-h transactions-head"><h3>Hareketler</h3><span>${entries.length} işlem</span>${spent ? detail.shortcut(category) : ''}</div>` +
+        list(entries)
       : empty() +
-        `<div class="starters"><span class="kicker">Hızlı giriş</span><div class="chips-row">${voiceSupported() ? `<button class="starter" data-act="voice">${icon('mic')}Sesle ekle</button>` : ''}
+        `<div class="starters"><span class="kicker">Hızlı Giriş</span><div class="chips-row">${voiceSupported() ? `<button class="starter" data-act="voice">${icon('mic')}Sesle Ekle</button>` : ''}
  ${['market', 'yemek', 'ulasim', 'kahve'].map((k) => `<button class="starter" data-act="quick" data-id="${k}">${icon(cats(s.prefs)[k][1])}${label(s.prefs, k)}</button>`).join('')}</div></div>`)
   );
 }
@@ -164,12 +181,12 @@ function finance() {
   const s = model(),
     flow = cashflow(s, selected, period);
   return `<div class="group finance">
- <div class="pay-line"><b>Dönem farkı</b><strong class="${flow.net < 0 ? 'bad' : 'positive'}">${money(flow.net)}</strong></div>
+ <div class="pay-line"><b>Dönem Farkı</b><strong class="${flow.net < 0 ? 'bad' : 'positive'}">${money(flow.net)}</strong></div>
  <div class="cash-summary"><span>Gelir<b>${money(flow.received)}</b></span><span>Harcama<b>${money(flow.spent)}</b></span></div>
- ${flow.lent || flow.repaid ? `<div class="cash-summary"><span>Verilen borç<b>${money(flow.lent)}</b></span><span>Tahsilat<b>${money(flow.repaid)}</b></span></div>` : ''}
+ ${flow.lent || flow.repaid ? `<div class="cash-summary"><span>Verilen Borç<b>${money(flow.lent)}</b></span><span>Tahsilat<b>${money(flow.repaid)}</b></span></div>` : ''}
  <div class="cash-links"><button data-act="ledger" data-id="income">${icon('income')}Gelirler</button><button data-act="ledger" data-id="loan">${icon('loan')}Alacaklar</button></div>
  </div>
- <div class="group">${row({ ic: 'bell', act: 'plans', label: 'Bildirim planları', value: (s.prefs.schedules || []).filter((r) => r.enabled).length + ' etkin' })}</div>`;
+ <div class="group">${row({ ic: 'bell', act: 'plans', label: 'Bildirim Planları', value: (s.prefs.schedules || []).filter((r) => r.enabled).length + ' etkin' })}</div>`;
 }
 function book(kind) {
   const s = model(),
@@ -185,15 +202,15 @@ function book(kind) {
     left: 'Kapat',
     full: true,
     body: `<div class="form register">
- <p>${isLoan ? 'Tüm dönemlerdeki açık alacaklar' : span(range(s.prefs, selected, period))}</p><strong class="total">${money(total)}</strong>
- <button class="big-btn" data-record>${icon('plus')}${isLoan ? 'Alacak ekle' : 'Gelir ekle'}</button>
+ <p>${isLoan ? 'Tüm Dönemlerdeki Açık Alacaklar' : span(range(s.prefs, selected, period))}</p><strong class="total">${money(total)}</strong>
+ <button class="big-btn" data-record>${icon('plus')}${isLoan ? 'Alacak Ekle' : 'Gelir Ekle'}</button>
  ${!items.length ? `<p>${isLoan ? 'Henüz alacak kaydı yok.' : 'Bu dönemde kayıtlı gelir yok.'}</p>` : ''}
  ${items
    .map(
      (
        e,
      ) => `<button class="account-item" data-item="${e.id}"><span class="pay-line"><strong>${esc(e.title)}</strong><b>${money(e.cents)}</b></span>
- <small>${short(e.date, true)}${isLoan ? ' · ' + (remaining(e) ? 'Kalan ' + money(remaining(e)) : 'Tahsil edildi') : ''}</small>
+ <small>${short(e.date, true)}${isLoan ? ' · ' + (remaining(e) ? 'Kalan ' + money(remaining(e)) : 'Tahsil Edildi') : ''}</small>
  ${e.note ? `<small>${esc(e.note)}</small>` : ''}
  ${e.reminder ? `<small>${icon('bell')} ${short(e.reminder.date, true)} · ${e.reminder.time}</small>` : ''}</button>`,
    )
@@ -219,7 +236,7 @@ function budget() {
     top() +
     (limit
       ? progress('all', sum(entries), limit)
-      : `<button class="big-btn" data-act="limit" data-id="all">${icon('plus')}Genel limit belirle</button>`) +
+      : `<button class="big-btn" data-act="limit" data-id="all">${icon('plus')}Genel Limit Belirle</button>`) +
     finance() +
     head('Kategoriler') +
     `<div class="group">${Object.keys(cats(p))
@@ -232,36 +249,15 @@ function budget() {
         ? 'Limit · ' + money(cap)
         : Object.keys(p.limits[k] || {})
             .map((t) => PERIODS[t])
-            .join(' · ') || 'Limit belirle'
+            .join(' · ') || 'Limit Belirle'
     }</small></span>
     <span class="amount-col ${cap && total > cap ? 'bad' : ''}">${money(total)}${cap ? `<small>${balance(cap - total)}</small>` : ''}</span>${icon('chevR', 'chev')}</button>`;
       })
-      .join('')}</div><button class="pill-btn large" data-act="new-category">Kategori ekle</button>`
+      .join('')}</div><button class="pill-btn large" data-act="new-category">Kategori Ekle</button>`
   );
 }
 function overview() {
-  const s = model(),
-    entries = select(s, selected, period, category);
-  const total = sum(entries),
-    groups = series(entries, category),
-    max = Math.max(1, ...groups.map(([, v]) => v));
-  const line = `<div class="progress"><div class="progress-h"><span>Toplam harcama</span><b>${entries.length} işlem</b></div><strong class="total">${money(total)}</strong></div>`;
-  return (
-    top() +
-    (!entries.length
-      ? empty()
-      : line +
-        seg('mode', { chart: 'Grafik', table: 'Tablo' }, view) +
-        (view === 'table'
-          ? list(entries)
-          : `<div class="group chart">${groups
-              .map(([key, n]) => {
-                const general = category === 'all';
-                const code = general ? key : category;
-                return `<button data-act="${general ? 'breakdown' : 'day'}" data-id="${key}"><span><b>${esc(general ? label(s.prefs, key) : short(key))}</b><strong>${money(n)}</strong></span><div class="track"><i style="width:${(n / max) * 100}%;background:${cats(s.prefs)[code][2]}"></i></div></button>`;
-              })
-              .join('')}</div>`))
-  );
+  return top() + detail.body();
 }
 function settings() {
   const p = model().prefs,
@@ -276,36 +272,36 @@ function settings() {
           : c.status?.pending
             ? 'Bildirim gönderiliyor.'
             : c.status?.last
-              ? 'Son gönderim · ' +
+              ? 'Son Gönderim · ' +
                 new Date(c.status.last.at).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })
               : 'Bağlı'
       : 'Bağlantı kurduğunda harcamaların ve limitlerin sunucuyla eşitlenir. Bot yalnızca seninle yaptığı özel sohbette çalışır.');
-  return `<div class="identity"><img src="./icons/180.png" alt="" width="56" height="56"><div><strong>Cep Payı</strong><small>Kişisel harcama takibi</small></div></div>
- <div class="section-h">Bütçe düzeni</div>
+  return `<div class="identity"><img src="./icons/180.png?v=3" alt="" width="56" height="56"><div><strong>Cep Payı</strong><small>Kişisel Harcama Takibi</small></div></div>
+ <div class="section-h">Bütçe Düzeni</div>
  <div class="group">
- ${row({ ic: 'cal', act: 'dates', label: 'Başlangıç tarihi', value: short(p.start, true) })}
- ${row({ ic: 'card', act: 'dates', label: 'Maaş günü', value: 'Her ayın ' + p.payday + '. günü' })}
- ${row({ ic: 'repeat', act: 'dates', label: 'Aylık limit', value: p.month === 'calendar' ? 'Takvim ayı' : 'Maaş dönemi' })}
+ ${row({ ic: 'cal', act: 'dates', label: 'Başlangıç Tarihi', value: short(p.start, true) })}
+ ${row({ ic: 'card', act: 'dates', label: 'Maaş Günü', value: 'Her ayın ' + p.payday + '. günü' })}
+ ${row({ ic: 'repeat', act: 'dates', label: 'Aylık Limit', value: p.month === 'calendar' ? 'Takvim Ayı' : 'Maaş Dönemi' })}
  </div>
  <div class="section-h">Telegram</div>
  <div class="group">
- ${c.paired ? row({ ic: 'tg', label: 'Telegram bağlı', act: 'sync', value: 'Eşitle', chev: false }) : c.link ? `<a class="big-btn tg" href="${esc(c.link)}" target="_blank" rel="noopener">${icon('tg')}Telegram’ı aç</a>` : `<button class="big-btn tg" data-act="link">${icon('tg')}Telegram’a bağlan</button>`}
- ${c.link ? row({ ic: 'again', act: 'sync', label: 'Bağlantıyı kontrol et' }) : ''}
- ${c.paired ? row({ ic: 'send', act: 'test', label: 'Deneme mesajı gönder' }) : ''}
- ${row({ ic: 'bell', act: 'plans', label: 'Bildirim planları', value: (p.schedules || []).filter((r) => r.enabled).length + ' etkin' })}
- ${row({ ic: 'review', act: 'format', label: 'Rapor görünümü', value: { both: 'Tablo ve grafik', chart: 'Grafik', table: 'Tablo' }[p.report] })}
- ${c.status?.failed?.length ? row({ ic: 'again', act: 'retry', label: 'Bildirimleri yeniden dene' }) : ''}
- ${c.conflict ? row({ ic: 'again', act: 'conflict', label: 'Kayıtları karşılaştır' }) : ''}
- ${c.paired ? row({ ic: 'x', act: 'disconnect', label: 'Bu cihazın bağlantısını kes' }) : ''}
+ ${c.paired ? row({ ic: 'tg', label: 'Telegram Bağlı', act: 'sync', value: 'Eşitle', chev: false }) : c.link ? `<a class="big-btn tg" href="${esc(c.link)}" target="_blank" rel="noopener">${icon('tg')}Telegram’ı Aç</a>` : `<button class="big-btn tg" data-act="link">${icon('tg')}Telegram’a Bağlan</button>`}
+ ${c.link ? row({ ic: 'again', act: 'sync', label: 'Bağlantıyı Kontrol Et' }) : ''}
+ ${c.paired ? row({ ic: 'send', act: 'test', label: 'Deneme Mesajı Gönder' }) : ''}
+ ${row({ ic: 'bell', act: 'plans', label: 'Bildirim Planları', value: (p.schedules || []).filter((r) => r.enabled).length + ' etkin' })}
+ ${row({ ic: 'review', act: 'format', label: 'Rapor Görünümü', value: { both: 'Tablo ve Grafik', chart: 'Grafik', table: 'Tablo' }[p.report] })}
+ ${c.status?.failed?.length ? row({ ic: 'again', act: 'retry', label: 'Bildirimleri Yeniden Dene' }) : ''}
+ ${c.conflict ? row({ ic: 'again', act: 'conflict', label: 'Kayıtları Karşılaştır' }) : ''}
+ ${c.paired ? row({ ic: 'x', act: 'disconnect', label: 'Bu Cihazın Bağlantısını Kes' }) : ''}
  </div>
- <div class="section-f">${esc(c.link ? 'Cihaz kodu · ' + c.device + '. Telegram’da Başlat’a dokun. Kodlar aynıysa Cihazı bağla seçeneğine dokun ve buraya dön.' : info)}</div>
+ <div class="section-f">${esc(c.link ? 'Cihaz Kodu · ' + c.device + '. Telegram’da Başlat’a dokun. Kodlar aynıysa “Cihazı Bağla” seçeneğine dokun ve buraya dön.' : info)}</div>
  <div class="section-h">Görünüm</div>
  <div class="group"><div class="look"><span>Renk</span><div class="dots-pick">${colors.map(([k, title, a, b]) => `<button class="dot-c ${appearance.color === k ? 'on' : ''}" aria-label="${title}" data-act="color" data-id="${k}" style="--dp:${a};--dc:${b}"></button>`).join('')}</div></div>
  <div class="look"><span>Mod</span>${seg('theme', { light: 'Açık', dark: 'Koyu', system: 'Sistem' }, appearance.mode)}</div></div>
- <div class="section-h">Veriler ve kurulum</div><div class="group">
- ${row({ ic: 'share', label: 'Kayıtları dışa aktar', act: 'export', value: 'JSON' })}
- ${row({ ic: 'mobile', label: 'Ana ekrana ekleme', act: 'install' })}
- </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.2.0</div>`;
+ <div class="section-h">Veriler ve Kurulum</div><div class="group">
+ ${row({ ic: 'share', label: 'Kayıtları Dışa Aktar', act: 'export', value: 'JSON' })}
+ ${row({ ic: 'mobile', label: 'Ana Ekrana Ekleme', act: 'install' })}
+ </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.3.0</div>`;
 }
 function render() {
   const c = connection();
@@ -318,7 +314,7 @@ function render() {
         : '';
   const content =
     bar() +
-    `<div class="page">${notice && tab !== 'settings' ? `<button class="notice" data-act="settings">${notice}</button>` : ''}${{ home, budget, report: overview, settings }[tab]()}</div>`;
+    `<div class="page ${tab === 'report' ? 'report-page' : ''}">${notice && tab !== 'settings' ? `<button class="notice" data-act="settings">${notice}</button>` : ''}${{ home, budget, report: overview, settings }[tab]()}</div>`;
   if (main.dataset.ready !== '1' || render.previous !== content) {
     main.innerHTML = content;
     render.previous = content;
@@ -327,7 +323,7 @@ function render() {
   nav.innerHTML = Object.entries(tabs)
     .map(([k, [title, glyph]]) =>
       k === 'add'
-        ? `<button class="tab add" aria-label="İşlem ekle" data-act="add"><span class="plus">${icon(glyph)}</span></button>`
+        ? `<button class="tab add" aria-label="İşlem Ekle" data-act="add"><span class="plus">${icon(glyph)}</span></button>`
         : `<button class="tab" aria-selected="${k === tab}" data-act="tab" data-id="${k}">${icon(glyph)}<span>${title}</span></button>`,
     )
     .join('');
@@ -336,11 +332,11 @@ function render() {
 function configureDates() {
   const p = model().prefs;
   editPrefs(
-    'Bütçe düzeni',
+    'Bütçe Düzeni',
     `<div class="fields">
  <label class="field"><span>Başlangıç</span>${picker(p.start)}</label>
- <label class="field"><span>Maaş günü</span><input type="number" min="1" max="31" value="${p.payday}" inputmode="numeric"></label>
- <label class="field"><span>Aylık limit</span><select><option value="calendar">Takvim ayı</option><option value="payday" ${p.month === 'payday' ? 'selected' : ''}>Maaş dönemi</option></select></label></div>
+ <label class="field"><span>Maaş Günü</span><input type="number" min="1" max="31" value="${p.payday}" inputmode="numeric"></label>
+ <label class="field"><span>Aylık Limit</span><select><option value="calendar">Takvim Ayı</option><option value="payday" ${p.month === 'payday' ? 'selected' : ''}>Maaş Dönemi</option></select></label></div>
  <p>Maaş döneminde aylık limit maaş gününde yenilenir. Seçtiğin gün o ayda yoksa ayın son günü kullanılır. Maaşını hesabına geçtiğinde gelir olarak ekleyebilirsin.</p>`,
     (draft, el) => ({
       ...draft,
@@ -362,8 +358,6 @@ function exportData() {
 }
 function changeTab(k) {
   if (k !== tab) {
-    if (k === 'report' || k === 'budget') period = 'month';
-    if (k === 'home') period = 'day';
     category = 'all';
     tab = k;
   }
@@ -399,9 +393,9 @@ function conflict() {
       );
       return [
         short(p.start, true),
-        'Maaş günü · ' + p.payday,
-        p.month === 'calendar' ? 'Takvim ayı' : 'Maaş dönemi',
-        { table: 'Tablo', chart: 'Grafik', both: 'Tablo ve grafik' }[p.report],
+        'Maaş Günü · ' + p.payday,
+        p.month === 'calendar' ? 'Takvim Ayı' : 'Maaş Dönemi',
+        { table: 'Tablo', chart: 'Grafik', both: 'Tablo ve Grafik' }[p.report],
         ...Object.values(p.custom).map((c) => c[0]),
         ...(p.schedules || []).map((r) =>
           [
@@ -442,10 +436,10 @@ function conflict() {
     full: false,
     left: 'Kapat',
     body: `<div class="form"><p>Hangi değişikliği korumak istediğini seç. Önce cihazındaki kayıtların bir kopyasını alabilirsin.</p>
- <strong>Bu cihazda</strong><p style="white-space:pre-line">${esc(local)}</p><strong>Sunucuda</strong><p style="white-space:pre-line">${esc(server)}</p>
- <button class="big-btn" data-choice="export">Cihazdaki verileri dışa aktar</button>
- <button class="pill-btn large" data-choice="keep">Bu cihazdaki değişikliği uygula</button>
- <button class="pill-btn large" data-choice="server">Sunucudaki değişikliği koru</button></div>`,
+ <strong>Bu Cihazda</strong><p style="white-space:pre-line">${esc(local)}</p><strong>Sunucuda</strong><p style="white-space:pre-line">${esc(server)}</p>
+ <button class="big-btn" data-choice="export">Cihazdaki Verileri Dışa Aktar</button>
+ <button class="pill-btn large" data-choice="keep">Bu Cihazdaki Değişikliği Uygula</button>
+ <button class="pill-btn large" data-choice="server">Sunucudaki Değişikliği Koru</button></div>`,
   });
   sh.body.onclick = async (e) => {
     const x = e.target.dataset.choice;
@@ -459,27 +453,68 @@ function conflict() {
     }
   };
 }
+async function linkDevice(el) {
+  if (el.disabled || connection().paired || connection().link) return;
+  el.disabled = true;
+  try {
+    await startLink();
+  } catch (e) {
+    if (e.code !== 'BOT_SETUP') {
+      toast(
+        e.status ? e.message : 'Sunucuya ulaşılamadı. İnternet bağlantını kontrol edip tekrar dene.',
+      );
+      return;
+    }
+    const guide = sheet({
+      title: 'Telegram Kurulumu',
+      left: 'Kapat',
+      full: false,
+      body: `<div class="form">
+   <p>Kayıtların bu cihazda saklanıyor. Telegram bildirimleri için bot kurulumunu bir kez tamamlaman gerekiyor.</p>
+   <ol class="steps"><li>Telegram’da <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">BotFather</a> ile Cep Payı için ayrı bir bot oluştur.</li>
+   <li>Mac’inde proje klasöründeki <strong>Telegram-Kurulumu.command</strong> dosyasını aç. Bot anahtarını yalnızca bu pencerede gir.</li>
+   <li>Kurulum tamamlandığında buraya dön.</li></ol>
+   <button class="big-btn" data-try-link>Tekrar Dene</button><button class="pill-btn large" data-open-plans>Bildirim Planları</button></div>`,
+    });
+    $('[data-try-link]', guide.body).onclick = () => {
+      guide.close();
+      linkDevice(el);
+    };
+    $('[data-open-plans]', guide.body).onclick = () => {
+      guide.close();
+      plans();
+    };
+  } finally {
+    el.disabled = false;
+  }
+}
+
 async function action(el) {
   const { act, id } = el.dataset,
     entry = model().entries.find((e) => e.id === id);
   haptic();
+  if (tab === 'report' && detail.action(act, id)) return;
   switch (act) {
     case 'tab':
       changeTab(id);
       break;
+    case 'show-report':
+      detail.openChart(category);
+      changeTab('report');
+      render();
+      return detail.showPlot();
     case 'settings':
       changeTab('settings');
       break;
     case 'period':
+      main.scrollTop = 0;
       period = id;
-      break;
-    case 'mode':
-      view = id;
+      try {
+        localStorage.setItem('cep-payi-period', period);
+      } catch {}
       break;
     case 'day':
       selected = id;
-      period = 'day';
-      if (tab === 'report') view = 'table';
       break;
     case 'today':
       selected = day();
@@ -523,9 +558,6 @@ async function action(el) {
         },
         true,
       );
-    case 'breakdown':
-      category = id;
-      break;
     case 'limit':
       return editLimits(id);
     case 'new-category':
@@ -534,11 +566,11 @@ async function action(el) {
       return configureDates();
     case 'format':
       return editPrefs(
-        'Telegram raporları',
-        `<label class="field"><select aria-label="Rapor görünümü">${Object.entries({
-          both: 'Tablo ve grafik',
-          table: 'Yalnızca tablo',
-          chart: 'Yalnızca grafik',
+        'Telegram Raporları',
+        `<label class="field"><select aria-label="Rapor Görünümü">${Object.entries({
+          both: 'Tablo ve Grafik',
+          table: 'Yalnızca Tablo',
+          chart: 'Yalnızca Grafik',
         })
           .map(
             ([k, v]) =>
@@ -551,24 +583,18 @@ async function action(el) {
       );
     case 'link':
       if (
-        !(await confirmDanger(
-          'Kayıtlı harcamaların ve limitlerin sunucuya aktarılacak. İlk bağlantıdan sonra ekleyeceğin harcamalar için Telegram’dan bildirim alacaksın.',
-          'Bağlantıyı hazırla',
-        ))
+        await actions(
+          'Cihazını onayladığında kayıtların ve limitlerin sunucuyla eşitlenir. İlk eşitlemede geçmiş harcamaların için bildirim gönderilmez.',
+          [{ label: 'Bağlantıyı Hazırla', value: true }],
+        )
       )
-        return;
-      el.disabled = true;
-      try {
-        await startLink();
-      } finally {
-        el.disabled = false;
-      }
+        await linkDevice(el);
       return;
     case 'disconnect':
       if (
         await confirmDanger(
           'Bu cihazdaki kayıtlar korunur. Bot ve sunucudaki kayıtlar silinmez.',
-          'Bağlantıyı kes',
+          'Bağlantıyı Kes',
         )
       )
         await command('unlink');
@@ -586,7 +612,7 @@ async function action(el) {
       if (
         await confirmDanger(
           'Yanıtı alınamayan bir mesaj daha önce ulaşmış olabilir. Harcaman tekrar kaydedilmez.',
-          'Yeniden gönder',
+          'Yeniden Gönder',
         )
       )
         await command('retry');
@@ -600,7 +626,7 @@ async function action(el) {
       return exportData();
     case 'install':
       return sheet({
-        title: 'Ana ekrana ekle',
+        title: 'Ana Ekrana Ekle',
         left: 'Kapat',
         full: false,
         body: '<div class="form"><ol class="steps"><li>Bu adresi iPhone’da Safari ile aç.</li><li>Paylaş düğmesine, ardından Ana Ekrana Ekle’ye dokun.</li><li>Web Uygulaması Olarak Aç seçeneğini açıp Ekle’ye dokun.</li><li>İlk kaydını ana ekrandaki Cep Payı simgesinden yap.</li></ol></div>',
@@ -648,7 +674,7 @@ document.addEventListener('visibilitychange', () => {
 applyTheme(appearance.color, appearance.mode);
 openStore(render).catch(() => {
   main.innerHTML =
-    '<div class="page"><h2>Kayıt alanı açılamadı</h2><p>Kalıcı kayıt için cihazında boş alan olduğundan emin ol ve sayfayı yeniden aç.</p></div>';
+    '<div class="page"><h2>Kayıt Alanı Açılamadı</h2><p>Kalıcı kayıt için cihazında boş alan olduğundan emin ol ve sayfayı yeniden aç.</p></div>';
 });
 if ('serviceWorker' in navigator)
   navigator.serviceWorker.register('./sw.js').catch(() => toast('Çevrimdışı kullanım hazırlanamadı.'));

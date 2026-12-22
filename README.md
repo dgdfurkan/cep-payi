@@ -16,31 +16,44 @@ Cep Payı, [Gün Payı](https://github.com/dgdfurkan/gun-payi-telegram) ile ayn�
 
 Görsellerde örnek kayıtlar kullanıldı. Uygulama boş başlar. [Harcama taslağı](docs/ekranlar/taslak.png) · [Bütçe ekranı](docs/ekranlar/butce.png) · [Telegram grafiği](docs/ekranlar/telegram.png) · [Yüksek çözünürlüklü logo](marka/cep-payi.png)
 
-## Harcama ve bütçe
+## Harcama ve Bütçe
 
-* **Hareketler** ekranından gün, hafta veya ay seç. Satıra dokunarak kaydı düzenleyebilir, sola kaydırarak silebilirsin. Yeni kayıt için ortadaki artı düğmesine dokun.
+* **Hareketler** ekranından gün, hafta veya ay seç. Seçtiğin dönem sekmeler arasında ve uygulamayı yeniden açtığında korunur. Satıra dokunarak kaydı düzenleyebilir, sola kaydırarak silebilirsin. Yeni kayıt için ortadaki artı düğmesine dokun.
 * **Bütçe** ekranında günlük, haftalık ve aylık limitleri hem genel bütçe hem de her kategori için ayrı belirle. Boş bıraktığın alanlar hesaplamaya girmez. Sağ üstteki artı düğmesiyle kendi kategorini ekleyebilirsin.
-* **Özet** ekranında grafikteki bir kategoriye dokunarak günlük dağılımı gör. Tabloya geçerek işlemleri incele.
+* **Özet** ekranına veya Hareketler’in yanındaki **Grafik** düğmesine dokun. Toplam harcamayı, işlem sayısını, ortalamayı ve en yüksek harcamayı gör.
 * **Ayarlar** bölümünden bütçe dönemini, rapor görünümünü ve temayı seç. Kayıtlarını JSON dosyası olarak dışa aktarabilirsin.
 
 Başlangıç **1 Ocak 2027**, maaş günü **her ayın 5’i**. Tarihler İstanbul saatine göre, tutarlar tam sayı kuruş olarak işlenir. Hafta pazartesi başlar. Aylık limit varsayılan olarak ayın ilk günü yenilenir. Maaş dönemini seçersen ilk dönem 1 ile 4 Ocak arasını, sonraki dönem 5 Ocak ile 4 Şubat arasını kapsar. Başlangıçtan önceki denemeler ilk döneme katılmaz. Maaş günü yalnızca dönemi belirler. Otomatik gelir kaydı veya banka bağlantısı yoktur.
 
-## Gelirler, alacaklar ve notlar
+## Harcama Analizi
+
+<p>
+  <img src="docs/ekranlar/pasta.png" alt="Aylık harcamaların kategorilere göre payı" width="30%">
+  <img src="docs/ekranlar/filtre.png" alt="Kategori, tutar ve tarih filtreleri" width="30%">
+  <img src="docs/ekranlar/tablo.png" alt="Market işlemlerinin dökümü" width="30%">
+</p>
+
+* **Grafik** görünümünde halka, pasta, sütun, çizgi ve yatay çubuk seçenekleri var. Harcamaları kategoriye, iş yerine, güne veya saate göre grupla. Çizgi grafiğinde **Birikimli** seçeneği o ana kadar harcanan toplamı gösterir. Dilime, sütuna, noktaya veya ilgili satıra dokunarak ayrıntıları görebilirsin.
+* **Filtrele** ile iş yeri, kategori veya not ara. Birden fazla kategoriyi dâhil et ya da hariç tut. Alt ve üst tutar sınırları belirleyebilir, seçili dönem içinde tarih aralığını daraltabilirsin.
+* **Tablo** görünümünde işlemleri tarihe, tutara veya iş yerine göre sırala. Bir işlemi düzenlemek için adına dokun. Göz simgesi o harcamayı bu cihazdaki özetten çıkarır. **Geri Al** ile tekrar dâhil edebilirsin.
+* **CSV** düğmesi yalnızca özete dâhil ettiğin harcamaları indirir. Filtreler ve hariç tutma tercihleri asıl kayıtları, bütçe hesaplarını veya Telegram raporlarını değiştirmez. Gelirler ve verdiğin borçlar harcama toplamına girmez.
+
+## Gelirler, Alacaklar ve Notlar
 
 Ortadaki artı düğmesinden işlem türünü seç. Her kayda özel bir not ve isteğe bağlı bir Telegram hatırlatması ekleyebilirsin.
 
 * **Harcama** seçeneğini geri ödeme beklemediğin para çıkışları için kullan. Örneğin eşine verdiğin parayı Aile kategorisinde izleyebilirsin. Kategori seçerken **Kategori ekle** seçeneğiyle kendi kategorini oluştur. Zekât, aile ve hediye gibi adlara uygun simgeler önerilir. Simgeyi ve rengi değiştirebilirsin.
 * **Gelir** seçeneğinde maaş, ek iş, prim veya başka bir kaynak yaz. Maaş gününü 1 ile 31 arasında değiştirebilirsin. Seçtiğin gün o ayda yoksa ayın son günü kullanılır. Gelirler harcama limitlerini değiştirmez.
 * **Alacak** seçeneğinde borç verdiğin kişiyi ve tutarı kaydet. **Bütçe** bölümünden **Alacaklar** listesini açıp kayda dokunarak kısmi veya tam tahsilat ekle. Borcun tamamı ödendiğinde bekleyen hatırlatma kaldırılır. Hatırlatma yalnızca hesap sahibine gönderilir.
-* **Dönem farkı** gelirler ve tahsilatlar toplamından harcamalar ile verilen borçların düşülmesiyle bulunur. Önceki dönem bakiyesini içermez.
+* **Dönem Farkı** gelirler ve tahsilatlar toplamından harcamalar ile verilen borçların düşülmesiyle bulunur. Önceki dönem bakiyesini içermez.
 
-## Bildirim planları
+## Bildirim Planları
 
-**Bütçe** veya **Ayarlar** bölümünden **Bildirim planları** ekranını aç. Birbirinden bağımsız planlar oluşturabilir, duraklatabilir, düzenleyebilir veya silebilirsin. Örneğin çarşamba ve pazar akşamları haftalık genel limitini, üç günde bir de ay başından beri markete ne kadar harcadığını görebilirsin.
+**Bütçe** veya **Ayarlar** bölümünden **Bildirim Planları** ekranını aç. Birbirinden bağımsız planlar oluşturabilir, duraklatabilir, düzenleyebilir veya silebilirsin. Örneğin çarşamba ve pazar akşamları haftalık genel limitini, üç günde bir de ay başından beri markete ne kadar harcadığını görebilirsin.
 
 Her planın kendi başlangıç tarihi, İstanbul saati, tekrarı, kategorisi ve görünümü vardır. Gün, hafta, takvim ayı veya maaş dönemini seçebilirsin. Raporlar yalnızca belirtilen saate kadar sunucuya ulaşan işlemleri içerir. İşlem sonrası bildirimleri kapatsan da planların çalışır. Telegram bağlantısı kurulana kadar otomatik bildirim gelmez.
 
-[Simge seçimi](docs/ekranlar/simge.png) · [Alacaklar](docs/ekranlar/alacaklar.png) · [Bildirim planları](docs/ekranlar/planlar.png)
+[Simge seçimi](docs/ekranlar/simge.png) · [Alacaklar](docs/ekranlar/alacaklar.png) · [Bildirim Planları](docs/ekranlar/planlar.png)
 
 ## Telegram
 
@@ -49,10 +62,10 @@ Bir harcama kesinleşince bot, işlemi ve o kayıt için geçerli limitleri öze
 > 🛒 **Migros · 245,50 TL**<br>
 > Market · 05.01.2027 · 18:42
 >
-> **Genel limitler**<br>
+> **Genel Limitler**<br>
 > Günlük · 1.000,00 TL · 754,50 TL kaldı
 >
-> **Market limitleri**<br>
+> **Market Limitleri**<br>
 > Aylık · 3.600,00 TL · 3.354,50 TL kaldı
 
 | Yazdığın mesaj | Botun yanıtı |
@@ -72,7 +85,7 @@ Bir harcama kesinleşince bot, işlemi ve o kayıt için geçerli limitleri öze
 
 Sesli mesajlar için de önce taslak gelir. Düzeltmek için yeni tutarı yaz veya kategori düğmesine dokun. Son taslak 24 saat geçerlidir. Açık bir tutar bulunamazsa bot açıklama ister. Konuşma tanıma ve kategori tahmini yanılabilir. Kaydetmeden önce bilgileri kontrol et.
 
-## Yerel kurulum
+## Yerel Kurulum
 
 Node.js 22.16 veya daha yeni bir sürüm ve npm gerekir. Depo kökünde çalıştır.
 
@@ -83,11 +96,11 @@ npm run dev
 
 Terminalde gösterilen yerel adresi aç. Geliştirme yapılandırması `wrangler.dev.jsonc` dosyasındadır. Harcama, bütçe ve özet ekranları bot olmadan çalışır. Bu sırada veriler tarayıcıdaki IndexedDB alanına yazılır. Tarayıcı verilerini silmek, eşitlenmemiş kayıtları da siler. Yerel adresteki deneme kayıtları canlı adrese kendiliğinden taşınmaz.
 
-## Canlı kurulum ve iPhone
+## Canlı Kurulum ve iPhone
 
 GitHub Pages, ana daldan yalnızca uygulama dosyalarını yayımlar. Cloudflare Worker, Telegram ve eşitleme hizmetlerini çalıştırır. Worker güncellemeleri için ayrıca dağıtım gerekir. iPhone’da aynı [GitHub Pages adresini](https://dgdfurkan.github.io/cep-payi/) kullan. Cihazdaki kayıt alanı site adresine göre değişir.
 
-### Telegram’ı bağlama
+### Telegram’ı Bağlama
 
 Cep Payı’nın kendi Worker’ı yayındaysa ilk dört adımı yalnızca bir kez uygula.
 
@@ -96,14 +109,14 @@ Cep Payı’nın kendi Worker’ı yayındaysa ilk dört adımı yalnızca bir k
 3. Terminaldeki tek kullanımlık bağlantıyı yalnızca kendi Telegram hesabında aç. **Başlat** düğmesine dokun. Bu bağlantıyı paylaşma.
 4. Kurulum, özel sohbetteki kimliği doğrular. `TELEGRAM_USER_ID` ile `BOT_TOKEN` doğrudan Cloudflare’ın gizli değişkenlerine kaydedilir. Kurulum komutu anahtarı bir dosyaya yazmaz. Uygulamadan cihazını ayrıca eşleştir.
 5. iPhone’da canlı adresi Safari ile aç. Paylaş menüsünden **Ana Ekrana Ekle** seçeneğine dokun. **Web Uygulaması Olarak Aç** seçeneğini etkinleştir. Sonraki adımları ana ekrandaki Cep Payı simgesinden sürdür.
-6. **Ayarlar** bölümünden **Telegram’a bağlan** seçeneğini aç. Telegram’da **Başlat** düğmesine dokun. Uygulamadaki cihaz kodu ile botun gösterdiği kod aynıysa **Cihazı bağla** seçeneğini onayla. Uygulamaya dönüp deneme mesajı gönder. Bağlantı 15 dakika geçerlidir. En son onaylanan beş cihaz erişebilir.
-7. İlk bağlantıda mevcut harcamalar ve ayarlar eşitlenir. Eski harcamalar için bildirim gönderilmez. İşlem sonrası bildirimler açıksa her yeni kayıt için bot bildirimi sıraya alınır. **Bu cihazın bağlantısını kes** seçeneği o cihazın erişimini sonlandırır. Sunucudaki veriler ve yerel kopya korunur.
+6. **Ayarlar** bölümünden **Telegram’a Bağlan** seçeneğini aç. **Bağlantıyı Hazırla** ve ardından **Telegram’ı Aç** düğmesine dokun. Telegram’da **Başlat** düğmesine dokun. Uygulamadaki cihaz kodu ile botun gösterdiği kod aynıysa **Cihazı Bağla** seçeneğini onayla. Uygulamaya dönüp **Telegram Bağlı** satırını kontrol et. İstersen **Deneme Mesajı Gönder** düğmesini kullan. Bağlantı 15 dakika geçerlidir. En son onaylanan beş cihaz erişebilir.
+7. İlk bağlantıda mevcut harcamalar ve ayarlar eşitlenir. Eski harcamalar için bildirim gönderilmez. İşlem sonrası bildirimler açıksa her yeni kayıt için bot bildirimi sıraya alınır. **Bu Cihazın Bağlantısını Kes** seçeneği o cihazın erişimini sonlandırır. Sunucudaki veriler ve yerel kopya korunur.
 
 Kendi Cloudflare hesabında yeni dağıtım yapacaksan önce `npx wrangler login` ile oturum aç. `wrangler.jsonc` içinde `APP_ORIGIN` değerini Worker’ın HTTPS adresine, `PAGES_ORIGIN` değerini GitHub Pages alan adına ayarla. İki değer de yol ve son eğik çizgi içermemeli. Ardından `npm run deploy` ile yayımla. Gün Payı’nın Worker’ı ve botu ayrı çalışır.
 
 `GET /health` yapılandırma durumunu gösterir. Telegram’ın mesajı teslim ettiğini doğrulamak için uygulamadaki deneme mesajını kullan. **Botun başka bir adreste etkin bir webhook bağlantısı varsa kurulum durur.**
 
-## Veriler ve teslimat
+## Veriler ve Teslimat
 
 * Tarayıcıdaki mikrofon, cihazın desteklediği Türkçe konuşma tanıma özelliğini kullanır. Klavyenin dikte özelliği de kullanılabilir. Telegram’daki sesli mesajlar [Workers AI](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/) üzerinden metne çevrilir. Sınır 90 saniye ve 5 MB’tır. Cep Payı ses dosyasını veritabanına yazmaz.
 * Bağlantıdan sonra kayıtlar Cloudflare’daki kişisel veritabanıyla eşitlenir. Bildirim ve rapor içerikleri [Telegram Bot API](https://core.telegram.org/bots/api) üzerinden iletilir. Grafikler sunucuda üretilir. Ayrı bir grafik hizmeti kullanılmaz.
@@ -123,4 +136,4 @@ npm run test:mobile -- chromium
 
 Worker testi dağıtım paketini yerel olarak derler. Gerçek SQLite kullanır ve Telegram isteklerini yerel olarak yanıtlar. Mobil testler örnek kayıtlarla üç ekran genişliğini dener, ardından yerel sunucuyu kapatıp kayıtların çevrimdışı kullanılabildiğini doğrular. Ekran görüntüleri `test-results` altında oluşur. Bu komutlar canlıya yayın yapmaz.
 
-`npm run icons` simgeleri yeniden üretir ve ImageMagick gerektirir. Üretilmiş simgeler depodadır. [Plus Jakarta Sans lisansı](web/fonts/OFL.txt) · [Gün Payı incelemesi](docs/gun-payi-incelemesi.md) · [Referans ekranları](docs/gun-payi-ekranlari.html)
+`npm run icons` komutu [vektör logodan](marka/cep-payi.svg) 180, 192, 512 ve 1024 piksel boyutlarında simgeler üretir. Üretilmiş simgeler depodadır. [Plus Jakarta Sans lisansı](web/fonts/OFL.txt) · [Gün Payı incelemesi](docs/gun-payi-incelemesi.md) · [Referans ekranları](docs/gun-payi-ekranlari.html)

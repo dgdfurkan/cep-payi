@@ -22,10 +22,10 @@ export function categories(selected, all = false) {
 }
 export function chooseCategory(current, callback, all = false) {
   const sh = sheet({
-    title: 'Kategori seç',
+    title: 'Kategori Seç',
     left: 'Kapat',
     full: false,
-    body: `<div class="cat-grid">${categories(current, all)}<button class="cat" data-key="new"><span class="tile" style="--c:var(--accent)">${icon('plus')}</span>Kategori ekle</button></div>`,
+    body: `<div class="cat-grid">${categories(current, all)}<button class="cat" data-key="new"><span class="tile" style="--c:var(--accent)">${icon('plus')}</span>Kategori Ekle</button></div>`,
   });
   sh.body.onclick = (e) => {
     const b = e.target.closest('[data-key]');
@@ -97,11 +97,11 @@ export function editLimits(key) {
   const rows = Object.entries(PERIODS)
     .map(
       ([k, v]) =>
-        `<label class="field"><span>${v}</span><input aria-label="${v} limit" inputmode="decimal" data-limit="${k}" placeholder="Sınır yok" value="${amountInput(limits[k])}"><b>TL</b></label>`,
+        `<label class="field"><span>${v}</span><input aria-label="${v} Limit" inputmode="decimal" data-limit="${k}" placeholder="Sınır yok" value="${amountInput(limits[k])}"><b>TL</b></label>`,
     )
     .join('');
   const sh = editPrefs(
-    key === 'all' ? 'Genel limitler' : label(prefs, key) + ' limitleri',
+    key === 'all' ? 'Genel Limitler' : label(prefs, key) + ' Limitleri',
     `<div class="fields">${rows}</div><p>Kullanmayacağın limitleri boş bırak. Hafta pazartesi günü başlar.</p>`,
     (p, el) => {
       const values = {};
@@ -119,7 +119,7 @@ export function editLimits(key) {
   if (prefs.custom[key]) {
     const b = document.createElement('button');
     b.className = 'pill-btn large';
-    b.textContent = 'Kategoriyi düzenle';
+    b.textContent = 'Kategoriyi Düzenle';
     b.onclick = () => {
       sh.close();
       newCategory(null, key);
@@ -136,9 +136,9 @@ export function newCategory(done, existing) {
     picked = !!current,
     colored = !!current;
   const sh = editPrefs(
-    existing ? 'Kategoriyi düzenle' : 'Yeni kategori',
+    existing ? 'Kategoriyi Düzenle' : 'Yeni Kategori',
     `
-  <div class="cat-name"><span class="tile"></span><input class="single" aria-label="Kategori adı" placeholder="Kategori adı" maxlength="20" autocomplete="off" value="${esc(current?.[0] || '')}"></div>
+  <div class="cat-name"><span class="tile"></span><input class="single" aria-label="Kategori Adı" placeholder="Kategori Adı" maxlength="20" autocomplete="off" value="${esc(current?.[0] || '')}"></div>
   <p>Bir ad yazdığında uygun bir simge önerilir. Simgeyi ve rengi değiştirebilirsin.</p>
   <div class="symbol-grid">${Object.entries(SYMBOLS)
     .map(
@@ -146,7 +146,7 @@ export function newCategory(done, existing) {
         `<button type="button" data-symbol="${key}" aria-label="${name}">${icon(key)}</button>`,
     )
     .join('')}</div>
-  <div class="color-grid">${COLORS.map((v, i) => `<button type="button" data-color="${v}" aria-label="${['Turkuaz', 'Yeşil', 'Mavi', 'Mor', 'Pembe', 'Kırmızı', 'Turuncu', 'Kahverengi', 'Gri'][i]}" style="--dot:${v}">${icon('check')}</button>`).join('')}</div>`,
+  <div class="color-grid">${COLORS.map((v, i) => `<button type="button" data-swatch="${v}" aria-label="${['Turkuaz', 'Yeşil', 'Mavi', 'Mor', 'Pembe', 'Kırmızı', 'Turuncu', 'Kahverengi', 'Gri'][i]}" style="--dot:${v}">${icon('check')}</button>`).join('')}</div>`,
     (p, el) => {
       const title = $('input', el).value.trim();
       p.custom[id] = [title.charAt(0).toLocaleUpperCase('tr') + title.slice(1), glyph, color];
@@ -157,11 +157,12 @@ export function newCategory(done, existing) {
   function paint() {
     const tile = $('.tile', sh.body);
     tile.innerHTML = icon(glyph);
+    tile.style.setProperty('--c', color);
     sh.body.style.setProperty('--c', color);
     for (const b of $$('[data-symbol]', sh.body))
       b.setAttribute('aria-pressed', b.dataset.symbol === glyph);
-    for (const b of $$('[data-color]', sh.body))
-      b.setAttribute('aria-pressed', b.dataset.color === color);
+    for (const b of $$('button[data-swatch]', sh.body))
+      b.setAttribute('aria-pressed', b.dataset.swatch === color);
   }
   $('input', sh.body).oninput = (e) => {
     if (!picked) glyph = suggestIcon(fold(e.target.value));
@@ -169,14 +170,14 @@ export function newCategory(done, existing) {
     paint();
   };
   sh.body.onclick = (e) => {
-    const b = e.target.closest('[data-symbol],[data-color]');
-    if (!b) return;
+    const b = e.target.closest('button[data-symbol],button[data-swatch]');
+    if (!b || !sh.body.contains(b)) return;
     if (b.dataset.symbol) {
       glyph = b.dataset.symbol;
       picked = true;
       if (!colored) color = COLORS[SYMBOLS[glyph][3]];
     } else {
-      color = b.dataset.color;
+      color = b.dataset.swatch;
       colored = true;
     }
     haptic();
@@ -186,7 +187,7 @@ export function newCategory(done, existing) {
 }
 export function calendar(date, done) {
   const sh = sheet({
-    title: 'Tarihe git',
+    title: 'Tarihe Git',
     full: false,
     right: 'Göster',
     body: `<div class="form"><label class="field">${icon('cal')}${picker(date)}</label></div>`,
@@ -203,7 +204,7 @@ export async function removeEntry(entry) {
   if (
     !(await confirmDanger(
       `${entry.title} · ${money(entry.cents)} kaydını silmek istiyor musun?`,
-      'Kaydı sil',
+      'Kaydı Sil',
     ))
   )
     return false;
@@ -231,7 +232,7 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
   const remind = initial.reminder || { date: add(stamp.date, 1), time: '10:00' };
   const modes = { expense: 'Harcama', income: 'Gelir', loan: 'Alacak' };
   const sh = sheet({
-    title: entry ? 'Kaydı düzenle' : 'İşlem ekle',
+    title: entry ? 'Kaydı Düzenle' : 'İşlem Ekle',
     full: false,
     left: 'Vazgeç',
     onClose: abortDictation,
@@ -242,7 +243,7 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
  ${
    entry
      ? ''
-     : `<div class="speech"><textarea rows="2" maxlength="250" aria-label="İşlem cümlesi"></textarea>${voice ? `<button class="record" aria-label="Konuş">${icon('mic')}</button>` : ''}</div>
+     : `<div class="speech"><textarea rows="2" maxlength="250" aria-label="İşlem Cümlesi"></textarea>${voice ? `<button class="record" aria-label="Konuş">${icon('mic')}</button>` : ''}</div>
  <div class="feedback" role="status">${voice ? 'Yaz veya mikrofona dokun.' : 'Yaz veya klavyedeki mikrofonu kullan.'}</div>`
  }
  <div class="fields">
@@ -250,7 +251,7 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
  <label class="field"><input class="title" maxlength="64" value="${esc(initial.title)}"></label>
  <button class="field category-field"></button>
  </div>
- <div class="sources">${['Maaş', 'Ek iş', 'Prim', 'Kira'].map((x) => `<button class="pill-btn" data-source="${x}">${x}</button>`).join('')}</div>
+ <div class="sources">${['Maaş', 'Ek İş', 'Prim', 'Kira'].map((x) => `<button class="pill-btn" data-source="${x}">${x}</button>`).join('')}</div>
  <div class="temporal when"><label>${icon('cal')}${picker(initial.date)}</label>
  <label>${icon('clock')}${picker(initial.time, 'time')}</label></div>
  <div class="collections"></div>
@@ -260,7 +261,7 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
  <div class="reminder"><div class="temporal"><label>${icon('cal')}${picker(remind.date)}</label><label>${icon('clock')}${picker(remind.time, 'time')}</label></div>
  <p>${connection().paired ? 'Telegram’da yalnızca sana hatırlatılır.' : 'Bildirim alabilmek için Ayarlar’dan Telegram’a bağlan.'}</p></div>
  <button class="big-btn commit">${icon('check')}Kaydet</button>
- ${entry ? '<button class="delete-link">Kaydı sil</button>' : ''}</div>`,
+ ${entry ? '<button class="delete-link">Kaydı Sil</button>' : ''}</div>`,
   });
   const find = (s) => $(s, sh.body);
   const field = find('.speech textarea'),
@@ -278,8 +279,8 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
     box.hidden = mode !== 'loan';
     if (box.hidden) return;
     box.innerHTML = `<p>Verdiğin borç harcama limitinden düşmez.</p>
-  ${payments.map((p, i) => `<div class="pay-line"><span>${short(p.date, true)} · ${money(p.cents)}</span><button aria-label="Tahsilatı kaldır" data-undo="${i}">${icon('x')}</button></div>`).join('')}
-  <div class="pay-line"><strong>${left() === 0 && payments.length ? 'Tahsil edildi' : left() < 0 ? 'Tutarı kontrol et' : 'Kalan · ' + money(left())}</strong><button class="pill-btn" type="button" data-payment ${left() <= 0 ? 'disabled' : ''}>Tahsilat ekle</button></div>`;
+  ${payments.map((p, i) => `<div class="pay-line"><span>${short(p.date, true)} · ${money(p.cents)}</span><button aria-label="Tahsilatı Kaldır" data-undo="${i}">${icon('x')}</button></div>`).join('')}
+  <div class="pay-line"><strong>${left() === 0 && payments.length ? 'Tahsil Edildi' : left() < 0 ? 'Tutarı kontrol et' : 'Kalan · ' + money(left())}</strong><button class="pill-btn" type="button" data-payment ${left() <= 0 ? 'disabled' : ''}>Tahsilat Ekle</button></div>`;
     if (!left() && payments.length)
       find('[data-expand=reminder]').setAttribute('aria-expanded', 'false');
     find('.reminder').hidden = !expanded('reminder');
@@ -354,7 +355,7 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.undo !== undefined) {
-      if (await confirmDanger('Bu tahsilatı kayıttan çıkarmak istiyor musun?', 'Tahsilatı kaldır')) {
+      if (await confirmDanger('Bu tahsilatı kayıttan çıkarmak istiyor musun?', 'Tahsilatı Kaldır')) {
         payments.splice(Number(b.dataset.undo), 1);
         paint();
       }
@@ -363,10 +364,10 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
     if (!b.hasAttribute('data-payment')) return;
     if (!date.value || date.value > now().date) return toast('Önce borç verdiğin tarihi kontrol et.');
     const pay = sheet({
-      title: 'Tahsilat ekle',
+      title: 'Tahsilat Ekle',
       right: 'Ekle',
       full: false,
-      body: `<div class="form"><p>Kalan alacak · ${money(left())}</p><div class="fields"><label class="field"><span>Tutar</span><input aria-label="Tahsilat tutarı" inputmode="decimal" value="${amountInput(left())}"><b>TL</b></label><label class="field"><span>Tarih</span>${picker(now().date)}</label></div><p>Tahsilatı ekledikten sonra alacak kaydını kaydet.</p></div>`,
+      body: `<div class="form"><p>Kalan Alacak · ${money(left())}</p><div class="fields"><label class="field"><span>Tutar</span><input aria-label="Tahsilat Tutarı" inputmode="decimal" value="${amountInput(left())}"><b>TL</b></label><label class="field"><span>Tarih</span>${picker(now().date)}</label></div><p>Tahsilatı ekledikten sonra alacak kaydını kaydet.</p></div>`,
       onRight: () => {
         const cents = parseMoney($('[inputmode=decimal]', pay.body).value),
           d = $('[type=date]', pay.body).value;

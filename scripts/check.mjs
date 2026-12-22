@@ -23,6 +23,7 @@ let urls, version;
 const listeners = {};
 const context = vm.createContext({
   self: {
+    skipWaiting: async () => {},
     addEventListener: (name, fn) => {
       listeners[name] = fn;
     },
@@ -55,7 +56,7 @@ for (const file of files.filter(
 ))
   assert.ok(urls.includes(file.slice(3)), file);
 for (const icon of [...manifest.icons, { src: '/icons/180.png', sizes: '180x180' }]) {
-  const path = icon.src.replace(/^\./, '');
+  const path = new URL(icon.src, 'https://example.test/').pathname;
   const bytes = readFileSync('web' + path);
   assert.equal(bytes.subarray(1, 4).toString(), 'PNG');
   assert.equal(bytes.readUInt32BE(16) + 'x' + bytes.readUInt32BE(20), icon.sizes);

@@ -2,15 +2,15 @@ import { add, now, range, select, sum, short, label, money, balance } from './do
 
 export const WINDOWS = {
   day: 'Bugün',
-  week: 'Hafta başından beri',
-  month: 'Ay başından beri',
-  payday: 'Maaş gününden beri',
+  week: 'Hafta Başından Beri',
+  month: 'Ay Başından Beri',
+  payday: 'Maaş Gününden Beri',
 };
 export const OUTPUTS = {
-  brief: 'Kısa özet',
-  table: 'Özet ve tablo',
-  chart: 'Özet ve grafik',
-  both: 'Özet, tablo ve grafik',
+  brief: 'Kısa Özet',
+  table: 'Özet ve Tablo',
+  chart: 'Özet ve Grafik',
+  both: 'Özet, Tablo ve Grafik',
 };
 export const DAYS = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
 export function localTime(date, time) {
