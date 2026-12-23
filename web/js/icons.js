@@ -1,5 +1,19 @@
 // Satır içi SVG ikonlar (24×24, çizgi). currentColor ile renklenir.
 const P = {
+  tag: '<path d="M3 4.5A1.5 1.5 0 0 1 4.5 3H12l9 9-9 9-9-9Z"/><circle cx="8" cy="8" r="1.3"/>',
+  untagged:
+    '<path d="M12 3h1l8 8-9.5 10L3 12.5V4.8A1.8 1.8 0 0 1 4.8 3H7" stroke-dasharray="3 3"/><circle cx="8" cy="8" r="1"/>',
+  table: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M3 14.5h18M10 9v11"/>',
+  report: '<rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 16v-3m4 3v-5m4 5v-2"/>',
+  calendarRange:
+    '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7.5 3v4m9-4v4M3 10h18M7 15h10m-10-1v2m10-2v2"/>',
+  voiceWave: '<path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4"/>',
+  sortAsc: '<path d="M7 20V4m-4 4 4-4 4 4m2 0h3m-3 5h5m-5 5h8"/>',
+  sortDesc: '<path d="M7 4v16m-4-4 4 4 4-4m2-10h8m-8 5h5m-5 5h3"/>',
+  shop: '<path d="M4 11v9h16v-9M5 4h14l2 5a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0Zm4 16v-5h6v5"/>',
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
+  wallet:
+    '<path d="m17 5-.4-1.4a1 1 0 0 0-1.2-.7L5 5.7a2 2 0 0 0-1.5 2V18A2.5 2.5 0 0 0 6 20.5h12a2.5 2.5 0 0 0 2.5-2.5v-8A2.5 2.5 0 0 0 18 7.5H7M20.5 12H17a2 2 0 0 0 0 4h3.5"/>',
   sliders:
     '<path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/>',
   search: '<circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/>',

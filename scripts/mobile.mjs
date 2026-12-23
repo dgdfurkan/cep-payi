@@ -46,7 +46,7 @@ server.unref();
 const { port } = server.address();
 import assert from 'node:assert/strict';
 const b = await { chromium, webkit }[engine].launch({ headless: true });
-const c = await b.newContext({
+const options = {
   viewport: { width: 375, height: 667 },
   deviceScaleFactor: 2,
   isMobile: true,
@@ -55,7 +55,9 @@ const c = await b.newContext({
   timezoneId: 'Europe/Istanbul',
   userAgent:
     'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1',
-});
+};
+import { keyboardCase, linkedPhone } from './ios.mjs';
+const c = await b.newContext(options);
 const p = await c.newPage();
 p.setDefaultTimeout(7000);
 const errors = [];
@@ -73,6 +75,18 @@ const tap = async (s) => {
   await wait(140);
 };
 const act = async (a, id) => tap('[data-act="' + a + '"]' + (id ? '[data-id="' + id + '"]' : ''));
+const choose = async (key, id) => {
+  await tap('[data-select=' + key + ']');
+  await tap('.choice-sheet [data-option="' + id + '"]');
+  await wait(375);
+  assert.equal(
+    await p
+      .locator('[data-select=' + key + ']')
+      .first()
+      .getAttribute('value'),
+    id,
+  );
+};
 const shot = async (name, delay = 460) => {
   await wait(delay);
   const rect = await p.evaluate(() => [
@@ -100,6 +114,7 @@ try {
   await shot('ekle');
   await fill('.speech textarea', 'Migros’ta iki yüz kırk beş lira elli kuruş harcadım.');
   await shot('taslak');
+  await keyboardCase(p);
   assert.equal(await p.locator('.title').inputValue(), 'Migros');
   assert.equal(await p.locator('.amount input').inputValue(), '245,50');
   await tap('.commit');
@@ -159,7 +174,7 @@ try {
   await scrollHome();
   await act('shape', 'column');
   await shot('sutun');
-  await p.locator('[data-report-group]').selectOption('merchant');
+  await choose('group', 'merchant');
   await act('shape', 'bar');
   await shot('cubuk');
   await act('shape', 'line');
@@ -167,7 +182,7 @@ try {
   await act('accumulate');
   assert.equal(await p.locator('[data-act=accumulate]').getAttribute('aria-pressed'), 'true');
   await act('shape', 'ring');
-  await p.locator('[data-report-group]').selectOption('category');
+  await choose('group', 'category');
   await act('report-filter');
   await tap('[data-pick=market]');
   await tap('[data-rule-mode=exclude]');
@@ -179,7 +194,9 @@ try {
   await fill('[data-min]', '12,50');
   await fill('[data-max]', '1000');
   await fill('input[type=search]', 'migros');
-  await p.locator('.report-query [type=date]').first().fill('2027-01-05');
+  await tap('.report-query [data-picker=date]');
+  await tap('[data-date="2027-01-05"]');
+  await wait(380);
   assert.match(await p.locator('.matches').innerText(), /245,50 TL/);
   await tap('[data-reset]');
   await tap('[data-pick=market]');
@@ -190,9 +207,9 @@ try {
   await act('mode', 'table');
   await shot('tablo');
   assert.equal(await p.locator('.tx-table tbody tr').count(), 2);
-  await p.locator('[data-report-sort]').selectOption('high');
+  await choose('sort', 'high');
   assert.match(await p.locator('.tx-table td:nth-child(2)').first().innerText(), /756,25 TL/);
-  await p.locator('[data-report-sort]').selectOption('recent');
+  await choose('sort', 'recent');
   await tap('.omit');
   await totalIs('756,25');
   await shot('haric');
@@ -264,6 +281,7 @@ try {
   );
   // Tarayıcının çevrimdışı benzetimi WebKit’te servis çalışanını da durdurabildiği için sunucuyu gerçekten kapatıyoruz.
   assert.ok(await p.evaluate(() => !!navigator.serviceWorker.controller));
+  await linkedPhone(b, options, 'http://127.0.0.1:' + port + base, folder);
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
   await assert.rejects(fetch('http://127.0.0.1:' + port + '/'));
@@ -331,15 +349,44 @@ try {
   await wait(450);
   await tap('[data-weekday="3"]');
   await shot('yeni-plan');
+  await tap('[data-select=period]');
+  await shot('donem-sec');
+  await tap('[data-option=week]');
+  await wait(380);
+  await tap('.schedule-editor [data-picker=time]');
+  await shot('saat-sec');
+  await tap('[data-minute="30"]');
+  await tap('.choice-sheet [data-sheet=right]');
+  await wait(380);
+  assert.equal(await p.locator('.schedule-editor [data-picker=time]').getAttribute('value'), '20:30');
+  await tap('.schedule-editor [data-picker=date]');
+  await shot('tarih-sec');
+  await tap('[data-date="2027-01-06"]');
+  await wait(390);
+  assert.equal(
+    await p.locator('.schedule-editor [data-picker=date]').getAttribute('value'),
+    '2027-01-06',
+  );
   await tap('[data-sheet=right]');
   await wait(450);
   await tap('[data-create]');
   await wait(400);
-  await p.locator('[data-select=mode]').selectOption('interval');
-  await p.locator('[data-select=period]').selectOption('month');
-  await p.locator('[data-select=scope]').selectOption('market');
-  await p.locator('[data-select=format]').selectOption('chart');
+  await choose('mode', 'interval');
+  await choose('period', 'month');
+  await choose('scope', 'market');
+  await choose('format', 'chart');
   await shot('aralik');
+  assert.equal(await p.locator('select,input[type=date],input[type=time]').count(), 0);
+  const alignment = await p
+    .locator('.schedule-editor .menu-field')
+    .evaluateAll((els) =>
+      els.map((el) => [
+        el.querySelector('.field-label').getBoundingClientRect().left,
+        el.querySelector('.menu-value').getBoundingClientRect().right,
+        el.querySelector('.menu-caret').getBoundingClientRect().right,
+      ]),
+    );
+  for (const row of alignment) assert.deepEqual(row, alignment[0]);
   await tap('[data-sheet=right]');
   await wait(400);
   await shot('planlar', 2500);

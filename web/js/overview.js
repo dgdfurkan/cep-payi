@@ -1,6 +1,7 @@
 import { $, $$, esc, sheet, toast, haptic } from './ui.js';
 import { icon } from './icons.js';
-import { tile, picker } from './forms.js';
+import { tile } from './forms.js';
+import { choice, picker, updatePicker } from './controls.js';
 import { cats, label, money, amountInput, parseMoney, short, range, validDate } from './domain.js';
 import {
   analyze,
@@ -27,11 +28,6 @@ function remember(key, value) {
   try {
     localStorage.setItem('cep-payi-' + key, value);
   } catch {}
-}
-function choices(items, current) {
-  return Object.entries(items)
-    .map(([key, text]) => `<option value="${key}" ${current === key ? 'selected' : ''}>${text}</option>`)
-    .join('');
 }
 function chips(action, items, current) {
   return `<div class="seg" style="--n:${Object.keys(items).length};--i:${Object.keys(items).indexOf(current)}">${Object.entries(
@@ -133,7 +129,7 @@ export function createOverview({ read, render, edit }) {
       },
     });
     const find = (q) => $(q, sh.body);
-    const dates = $$('input[type=date]', sh.body);
+    const dates = $$('[data-picker=date]', sh.body);
     for (const el of dates) {
       el.min = bounds.from;
       el.max = bounds.to;
@@ -185,10 +181,10 @@ export function createOverview({ read, render, edit }) {
       if (b.hasAttribute('data-reset')) {
         active.clear();
         excludeCategories = false;
-        for (const el of $$('input', sh.body)) if (el.type !== 'date') el.value = '';
+        for (const el of $$('input', sh.body)) el.value = '';
         dates.forEach((el, i) => {
           el.value = i ? bounds.to : bounds.from;
-          el.dispatchEvent(new Event('input', { bubbles: true }));
+          updatePicker(el);
         });
       } else if (b.dataset.ruleMode) excludeCategories = b.dataset.ruleMode === 'exclude';
       else if (key) {
@@ -260,7 +256,7 @@ export function createOverview({ read, render, edit }) {
       )
       .join('')}</div>
     <div class="viz-heading"><strong>${head}</strong>
-    ${kind === 'line' ? `<span>${labelTime}</span>` : `<select aria-label="Gruplama" data-report-group>${choices({ ...groupingNames, time: labelTime }, group)}</select>`}</div>
+    ${kind === 'line' ? `<span>${labelTime}</span>` : choice('group', 'Gruplama', { ...groupingNames, time: labelTime }, group, { compact: true })}</div>
     ${chart(kind, values, r.total, cumulative)}
     <div class="group-lines">${live
       .map(
@@ -289,7 +285,7 @@ export function createOverview({ read, render, edit }) {
    </div>` +
       chips('mode', modes, mode) +
       (mode === 'table' && r.candidates.length
-        ? `<div class="table-options"><select aria-label="Sıralama" data-report-sort>${choices(sortOptions, sort)}</select>
+        ? `<div class="table-options">${choice('sort', 'Sıralama', sortOptions, sort, { compact: true })}
    <button data-act="report-export" class="pill-btn" ${!r.count ? 'disabled' : ''}>${icon('share')}CSV</button></div>
    <p class="report-help">Göz simgesine dokunarak bir işlemi bu cihazdaki özetten çıkarabilirsin. Kayıt ve bütçe limitleri değişmez.</p>` +
           table(r.candidates)
@@ -440,12 +436,12 @@ export function createOverview({ read, render, edit }) {
       });
   }
   function change(input) {
-    if (input.matches('[data-report-group]')) {
+    if (input.matches('[data-select=group]')) {
       group = input.value;
       remember('group', group);
       render();
     }
-    if (input.matches('[data-report-sort]')) {
+    if (input.matches('[data-select=sort]')) {
       sort = input.value;
       remember('sort', sort);
       render();

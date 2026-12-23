@@ -6,3 +6,7 @@
   Cache-Control: no-cache
 /
   Cache-Control: no-cache
+/harcama-ekle.shortcut
+  Content-Type: application/octet-stream
+  Content-Disposition: attachment; filename="Harcama Ekle.shortcut"
+  Cache-Control: no-store

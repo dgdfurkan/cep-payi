@@ -1,6 +1,6 @@
 {
   "name": "cep-payi",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -13,6 +13,7 @@
     "build": "wrangler deploy --dry-run --outdir .wrangler/build",
     "deploy": "wrangler deploy",
     "icons": "node scripts/icons.mjs",
+    "shortcut": "node scripts/shortcut.mjs",
     "test:worker": "npm run build && node scripts/smoke.mjs",
     "test:mobile": "node scripts/mobile.mjs",
     "format": "prettier --write --single-quote --print-width 105 web/js web/app.css web/index.html web/sw.js tests scripts worker",

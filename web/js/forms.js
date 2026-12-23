@@ -1,5 +1,6 @@
 import { $, $$, sheet, toast, esc, confirmDanger, haptic } from './ui.js';
 import { icon } from './icons.js';
+import { picker, updatePicker, fieldName } from './controls.js';
 import { abortDictation, startDictation, stopDictation, listening, voiceSupported } from './voice.js';
 import { parseExpense, categoryOf } from './parse.js';
 import { amountInput, parseMoney, cats, UID, label, PERIODS, now, money, short } from './domain.js';
@@ -54,26 +55,6 @@ function persist(sh, fn) {
     }
   };
 }
-export function picker(value, type = 'date') {
-  const date = type === 'date';
-  return `<span class="picker"><span aria-hidden="true">${date ? short(value, true) : value}</span><input aria-label="${date ? 'Tarih' : 'Saat'}" type="${type}" required ${date ? 'min="2000-01-01" max="2099-12-31"' : ''} value="${value}"></span>`;
-}
-function updatePicker(input) {
-  if (!input.closest('.picker')) return;
-  input.previousElementSibling.textContent = !input.value
-    ? 'Seç'
-    : input.type === 'date'
-      ? short(input.value, true)
-      : input.value;
-}
-document.addEventListener('input', (e) => updatePicker(e.target));
-document.addEventListener('click', (e) => {
-  const input = e.target;
-  if (input.matches('.picker input') && input.showPicker)
-    try {
-      input.showPicker();
-    } catch {}
-});
 export function editPrefs(title, body, read, done) {
   const prefs = structuredClone(model().prefs);
   const sh = sheet({
@@ -185,21 +166,6 @@ export function newCategory(done, existing) {
   };
   paint();
 }
-export function calendar(date, done) {
-  const sh = sheet({
-    title: 'Tarihe Git',
-    full: false,
-    right: 'Göster',
-    body: `<div class="form"><label class="field">${icon('cal')}${picker(date)}</label></div>`,
-    onRight: () => {
-      const field = $('input', sh.body);
-      if (field.value && field.checkValidity()) {
-        done(field.value);
-        sh.close();
-      } else toast('Geçerli bir tarih seç.');
-    },
-  });
-}
 export async function removeEntry(entry) {
   if (
     !(await confirmDanger(
@@ -218,12 +184,12 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
     initial = entry || {
       date: day || stamp.date,
       time: stamp.time,
-      category: category || 'diger',
+      category: category || 'uncategorized',
       title: '',
       cents: null,
     };
   let mode = entry ? (SPECIAL[entry.category] ? entry.category : 'expense') : kind;
-  let code = SPECIAL[initial.category] ? 'diger' : initial.category;
+  let code = SPECIAL[initial.category] ? 'uncategorized' : initial.category;
   let manual = !!(entry || category),
     fixed = !!(entry || category || kind !== 'expense'),
     dirty = false;
@@ -247,8 +213,8 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
  <div class="feedback" role="status">${voice ? 'Yaz veya mikrofona dokun.' : 'Yaz veya klavyedeki mikrofonu kullan.'}</div>`
  }
  <div class="fields">
- <label class="field amount"><span>Tutar</span><input aria-label="Tutar" inputmode="decimal" enterkeyhint="done" maxlength="16" placeholder="0,00" value="${amountInput(initial.cents)}"><b>TL</b></label>
- <label class="field"><input class="title" maxlength="64" value="${esc(initial.title)}"></label>
+ <label class="field amount">${fieldName('wallet', 'Tutar')}<input aria-label="Tutar" inputmode="decimal" enterkeyhint="done" maxlength="16" placeholder="0,00" value="${amountInput(initial.cents)}"><b>TL</b></label>
+ <label class="field">${icon('notes', 'entry-label')}<input class="title" maxlength="64" value="${esc(initial.title)}"></label>
  <button class="field category-field"></button>
  </div>
  <div class="sources">${['Maaş', 'Ek İş', 'Prim', 'Kira'].map((x) => `<button class="pill-btn" data-source="${x}">${x}</button>`).join('')}</div>
@@ -269,8 +235,8 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
     feedback = find('.feedback'),
     price = find('.amount input'),
     name = find('.title'),
-    date = find('.when [type=date]'),
-    time = find('.when [type=time]'),
+    date = find('.when [data-picker=date]'),
+    time = find('.when [data-picker=time]'),
     submit = find('.commit');
   const expanded = (k) => find('[data-expand=' + k + ']').getAttribute('aria-expanded') === 'true';
   const left = () => remaining({ cents: parseMoney(price.value) || 0, payments });
@@ -346,11 +312,16 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
     });
   name.oninput = () => {
     if (!manual && mode === 'expense') {
-      code = categoryOf(name.value, model().prefs);
-      paint();
+      const next = categoryOf(name.value, model().prefs);
+      if (next !== code) {
+        code = next;
+        paint();
+      }
     }
   };
-  price.oninput = collections;
+  price.oninput = () => {
+    if (mode === 'loan') collections();
+  };
   find('.collections').onclick = async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
@@ -370,7 +341,7 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
       body: `<div class="form"><p>Kalan Alacak · ${money(left())}</p><div class="fields"><label class="field"><span>Tutar</span><input aria-label="Tahsilat Tutarı" inputmode="decimal" value="${amountInput(left())}"><b>TL</b></label><label class="field"><span>Tarih</span>${picker(now().date)}</label></div><p>Tahsilatı ekledikten sonra alacak kaydını kaydet.</p></div>`,
       onRight: () => {
         const cents = parseMoney($('[inputmode=decimal]', pay.body).value),
-          d = $('[type=date]', pay.body).value;
+          d = $('[data-picker=date]', pay.body).value;
         if (!cents || cents > left()) return toast('Tutar kalan alacağı aşamaz.');
         if (!d || d < date.value || d > now().date)
           return toast('Borç verdiğin gün ile bugün arasında bir tarih seç.');
@@ -382,15 +353,18 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
   };
   function preview() {
     const result = parseExpense(field.value, model().prefs, stamp, initial.date);
+    const oldMode = mode,
+      oldCode = code;
     name.value = result.title;
     price.value = amountInput(result.cents);
     if (!fixed) mode = SPECIAL[result.category] ? result.category : 'expense';
     if (!manual && !SPECIAL[result.category]) code = result.category;
-    if (!dirty) {
+    if (!dirty && date.value !== result.date) {
       date.value = result.date;
       updatePicker(date);
     }
-    paint();
+    if (oldMode !== mode || oldCode !== code) paint();
+    else if (mode === 'loan') collections();
     if (!listening())
       feedback.textContent = result.cents
         ? 'Bilgileri kontrol edip kaydet.'
@@ -444,7 +418,10 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
       throw Error(name.placeholder + ' alanını doldur.');
     }
     const reminder = expanded('reminder')
-      ? { date: find('.reminder [type=date]').value, time: find('.reminder [type=time]').value }
+      ? {
+          date: find('.reminder [data-picker=date]').value,
+          time: find('.reminder [data-picker=time]').value,
+        }
       : null;
     if (reminder && (!reminder.date || !reminder.time))
       throw Error('Hatırlatma tarihini ve saatini seç.');

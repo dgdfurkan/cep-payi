@@ -55,6 +55,32 @@ Her planın kendi başlangıç tarihi, İstanbul saati, tekrarı, kategorisi ve 
 
 [Simge seçimi](docs/ekranlar/simge.png) · [Alacaklar](docs/ekranlar/alacaklar.png) · [Bildirim Planları](docs/ekranlar/planlar.png)
 
+## Siri ile Harcama Ekleme
+
+<p>
+  <img src="docs/ekranlar/siri.png" alt="Siri kurulumu ve örnek cümle" width="30%">
+  <img src="docs/ekranlar/plan.png" alt="Bildirim planı düzenleyicisi" width="30%">
+  <img src="docs/ekranlar/donem.png" alt="Hesap dönemi seçenekleri" width="30%">
+</p>
+
+1. iPhone’da Telegram’a bağladığın Cep Payı’nı aç. **Ayarlar → Siri Kestirmesi → Siri Kodu Oluştur** yolunu izle.
+2. **Kodu Kopyala** düğmesine, ardından **Kestirmeyi İndir** düğmesine dokun. Safari açılmazsa indirme adresini kopyalayıp Safari’ye yapıştır.
+3. İnen **Harcama Ekle.shortcut** dosyasını aç. Kestirmeler kodu sorduğunda yapıştır ve **Kestirmeyi Ekle** seçeneğine dokun. İlk kullanımda dikte ve Cep Payı’na bağlanma izinleri istenebilir.
+4. “Siri, Harcama Ekle” de. Siri dinlemeye başladığında harcamanı tek cümleyle söyle. Kestirmenin adını değiştirirsen Siri’ye yeni adını söyle.
+
+| Örnek | Kaydedilen işlem |
+| --- | --- |
+| “Migros’ta iki yüz kırk beş lira elli kuruş harcadım. Kategorisi market.” | Migros · 245,50 TL · Market |
+| “Dün taksiye 175 lira verdim.” | Taksi · 175,00 TL · Kategorisiz |
+| “Eşime 2 bin lira verdim. Kategorisi aile desteği.” | Eşime · 2.000,00 TL · Aile Desteği, bu özel kategori varsa |
+| “350 lira harcama yaptım.” | Harcama · 350,00 TL · Kategorisiz |
+
+Kategori belirtmezsen veya söylediğin kategori bulunamazsa işlem genel bütçeye girer. **Hareketler → Kategorisiz Harcamalar** tüm dönemlerdeki bu kayıtları gösterir. İşleme dokunarak başlığını, tutarını, tarihini ve kategorisini düzenleyebilirsin. Düzeltme yeni bir harcama oluşturmaz.
+
+Kestirme internet bağlantısı gerektirir. Harcamayı doğrudan kaydeder. Tutarı anlayamazsa ekleme yapmaz. Aynı koddan on saniye içinde arka arkaya gelen aynı cümle tek işlem sayılır. Telegram’daki işlem bildirimlerini **Bildirim Planları** ekranından yönetebilirsin.
+
+Kişisel kod sadece harcama ekler. Kodunu veya kurduğun kestirmeyi başkalarıyla paylaşma. **Siri Erişimini Kaldır** bu cihazın kodunu iptal eder. Yeni kod oluşturduğunda eski kod da geçersiz olur. Depodaki imzalı dosya kişisel kod içermez. Worker adresini değiştirenler için `npm run shortcut` komutu macOS’ta yeni bir dosya üretir ve [Apple’ın Kestirmeler aracıyla imzalar](https://support.apple.com/tr-tr/guide/shortcuts-mac/apd455c82f02/mac).
+
 ## Telegram
 
 Bir harcama kesinleşince bot, işlemi ve o kayıt için geçerli limitleri özel sohbetine gönderir. Örnek bir bildirim şöyle görünür.

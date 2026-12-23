@@ -19,6 +19,14 @@ assert.equal(manifest.display, 'standalone');
 assert.equal(manifest.lang, 'tr');
 assert.equal(pkg.name, conf.name);
 assert.match(read('web/index.html'), /apple-touch-icon/);
+for (const path of files.filter((f) => f.startsWith('web/') && /\.(html|js)$/.test(f))) {
+  assert.doesNotMatch(
+    read(path),
+    /<(?:select|datalist)\b|\.showPicker\(|<input[^>]*type=["']?(?:date|time)\b/i,
+    path,
+  );
+}
+assert.match(read('web/_headers'), /\/harcama-ekle\.shortcut[\s\S]*?filename="Harcama Ekle\.shortcut"/);
 let urls, version;
 const listeners = {};
 const context = vm.createContext({

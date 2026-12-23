@@ -87,7 +87,8 @@ export function sheet({
     </section>`;
   document.body.append(root);
   const el = root.querySelector('.sheet');
-  const untrack = trackKeyboard(el);
+  const below = stack.at(-1);
+  if (below) below.root.inert = true;
   const api = {
     root,
     el,
@@ -99,12 +100,18 @@ export function sheet({
     close(result) {
       if (api.closed) return;
       api.closed = true;
-      document.activeElement?.blur?.();
-      untrack();
+      if (root.contains(document.activeElement)) document.activeElement.blur();
+      root.inert = true;
       root.classList.remove('open');
       root.classList.add('closing');
       stack.splice(stack.indexOf(api), 1);
-      if (!stack.length) document.documentElement.classList.remove('sheet-open');
+      if (!stack.length) {
+        document.documentElement.classList.remove('sheet-open');
+        stopKeyboard();
+      } else {
+        stack.at(-1).root.inert = false;
+        scheduleKeyboard();
+      }
       onClose?.(result);
       setTimeout(() => root.remove(), reduced() ? 0 : 320);
     },
@@ -114,28 +121,68 @@ export function sheet({
   root.querySelector('[data-sheet=right]')?.addEventListener('click', () => onRight?.(api));
   dragToClose(api);
   stack.push(api);
+  if (stack.length === 1) startKeyboard();
   document.documentElement.classList.add('sheet-open');
   onMount?.(api);
-  requestAnimationFrame(() => requestAnimationFrame(() => root.classList.add('open')));
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      if (!api.closed) root.classList.add('open');
+    }),
+  );
   return api;
 }
 
-// Klavye açılınca sayfa klavyenin üstüne çıkar (iOS'ta görünür alan küçülür, düzen alanı küçülmez).
-function trackKeyboard(el) {
+// iOS klavye geçişi boyunca birden çok scroll ve resize olayı yollar.
+// Boyut sabitlenince yalnızca en üstteki formun kullanılabilir alanını değiştir.
+let keyboardTimer, keyboardFrame, focusFrame;
+function stopKeyboard() {
   const vv = window.visualViewport;
-  if (!vv) return () => {};
-  const update = () => {
-    const kb = Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop));
-    el.style.setProperty('--kb', kb + 'px');
-    el.classList.toggle('kb', kb > 80);
-  };
-  vv.addEventListener('resize', update);
-  vv.addEventListener('scroll', update);
-  update();
-  return () => {
-    vv.removeEventListener('resize', update);
-    vv.removeEventListener('scroll', update);
-  };
+  clearTimeout(keyboardTimer);
+  cancelAnimationFrame(keyboardFrame);
+  cancelAnimationFrame(focusFrame);
+  vv?.removeEventListener('resize', scheduleKeyboard);
+  vv?.removeEventListener('scroll', scheduleKeyboard);
+  document.removeEventListener('focusin', scheduleKeyboard);
+  document.removeEventListener('focusout', scheduleKeyboard);
+}
+function startKeyboard() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  vv.addEventListener('resize', scheduleKeyboard, { passive: true });
+  vv.addEventListener('scroll', scheduleKeyboard, { passive: true });
+  document.addEventListener('focusin', scheduleKeyboard);
+  document.addEventListener('focusout', scheduleKeyboard);
+}
+function scheduleKeyboard() {
+  clearTimeout(keyboardTimer);
+  cancelAnimationFrame(keyboardFrame);
+  cancelAnimationFrame(focusFrame);
+  keyboardTimer = setTimeout(() => {
+    keyboardFrame = requestAnimationFrame(fitKeyboard);
+  }, 75);
+}
+function fitKeyboard() {
+  const top = stack.at(-1),
+    vv = window.visualViewport;
+  if (!top || !vv || vv.scale > 1.02) return;
+  const { el, body } = top;
+  const focused = document.activeElement;
+  const editing = el.contains(focused) && focused.matches('input,textarea');
+  const inset = editing ? Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) : 0;
+  const size = inset > 65 ? inset + 'px' : '';
+  if (el.style.getPropertyValue('--kb') !== size) {
+    el.style.setProperty('--kb', size);
+    el.classList.toggle('kb', !!size);
+  }
+  if (!editing) return;
+  focusFrame = requestAnimationFrame(() => {
+    if (top.closed || top !== stack.at(-1) || focused !== document.activeElement) return;
+    const rect = focused.getBoundingClientRect(),
+      area = body.getBoundingClientRect();
+    const above = rect.top - Math.max(vv.offsetTop, area.top) - 12;
+    const below = rect.bottom - Math.min(vv.offsetTop + vv.height, area.bottom) + 12;
+    if (below > 0 || above < 0) body.scrollTop += below > 0 ? below : above;
+  });
 }
 export const topSheet = () => stack.at(-1);
 

@@ -1,5 +1,7 @@
 import { $, esc, toast, sheet, applyTheme, haptic, actions, confirmDanger, row } from './ui.js';
 import { icon } from './icons.js';
+import { showSiri } from './siri.js';
+import { choice, calendar, picker, fieldName } from './controls.js';
 import {
   openStore,
   model,
@@ -32,9 +34,7 @@ import {
   newCategory,
   tile,
   chooseCategory,
-  calendar,
   removeEntry,
-  picker,
 } from './forms.js';
 import { voiceSupported } from './voice.js';
 import { income, loan, expense, remaining, cashflow } from './domain.js';
@@ -161,6 +161,7 @@ function home() {
     entries = select(s, selected, period, category === 'all' ? 'ledger' : category),
     limit = s.prefs.limits[category]?.[period];
   const spent = sum(entries.filter(expense));
+  const pending = s.entries.filter((e) => e.category === 'uncategorized').length;
   return (
     top() +
     (limit
@@ -168,6 +169,9 @@ function home() {
       : entries.length
         ? `<button class="progress" data-act="limit" data-id="${category}"><div class="progress-h"><span>Toplam Harcama</span><b>Limit Belirle</b></div><strong class="total">${money(spent)}</strong></button>`
         : '') +
+    (pending && category === 'all'
+      ? `<div class="group review-link">${row({ ic: 'untagged', label: 'Kategorisiz Harcamalar', act: 'uncategorized', value: pending + ' işlem' })}</div>`
+      : '') +
     (entries.length
       ? `<div class="sec-h transactions-head"><h3>Hareketler</h3><span>${entries.length} işlem</span>${spent ? detail.shortcut(category) : ''}</div>` +
         list(entries)
@@ -177,6 +181,26 @@ function home() {
   );
 }
 
+function reviewPending() {
+  const rows = model()
+    .entries.filter((e) => e.category === 'uncategorized')
+    .sort((a, b) => b.date.localeCompare(a.date) || b.time.localeCompare(a.time));
+  const sh = sheet({
+    title: 'Kategorisiz',
+    left: 'Kapat',
+    full: true,
+    body: `<div class="form register"><p>Tüm dönemlerdeki kategorisiz harcamalar. Kategori seçmek veya tutarı değiştirmek için işleme dokun.</p>
+ ${rows.map((e) => `<button class="account-item" data-review="${e.id}"><span class="pay-line"><strong>${esc(e.title)}</strong><b>${money(e.cents)}</b></span><small>${short(e.date, true)} · ${e.time}</small></button>`).join('')}</div>`,
+  });
+  sh.body.onclick = (e) => {
+    const id = e.target.closest('[data-review]')?.dataset.review;
+    if (!id) return;
+    const entry = model().entries.find((x) => x.id === id);
+    sh.close();
+    if (entry) enter({ entry });
+    else toast('Bu kayıt artık mevcut değil.');
+  };
+}
 function finance() {
   const s = model(),
     flow = cashflow(s, selected, period);
@@ -240,6 +264,7 @@ function budget() {
     finance() +
     head('Kategoriler') +
     `<div class="group">${Object.keys(cats(p))
+      .filter((k) => k !== 'uncategorized' || p.limits[k] || entries.some((e) => e.category === k))
       .map((k) => {
         const total = sum(entries.filter((e) => e.category === k)),
           cap = p.limits[k]?.[period];
@@ -283,6 +308,7 @@ function settings() {
  ${row({ ic: 'card', act: 'dates', label: 'Maaş Günü', value: 'Her ayın ' + p.payday + '. günü' })}
  ${row({ ic: 'repeat', act: 'dates', label: 'Aylık Limit', value: p.month === 'calendar' ? 'Takvim Ayı' : 'Maaş Dönemi' })}
  </div>
+ <div class="section-h">Sesli Giriş</div><div class="group">${row({ ic: 'voiceWave', act: 'siri', label: 'Siri Kestirmesi', value: c.paired && c.status?.siri ? 'Kod Etkin' : 'Kurulum' })}</div>
  <div class="section-h">Telegram</div>
  <div class="group">
  ${c.paired ? row({ ic: 'tg', label: 'Telegram Bağlı', act: 'sync', value: 'Eşitle', chev: false }) : c.link ? `<a class="big-btn tg" href="${esc(c.link)}" target="_blank" rel="noopener">${icon('tg')}Telegram’ı Aç</a>` : `<button class="big-btn tg" data-act="link">${icon('tg')}Telegram’a Bağlan</button>`}
@@ -301,7 +327,7 @@ function settings() {
  <div class="section-h">Veriler ve Kurulum</div><div class="group">
  ${row({ ic: 'share', label: 'Kayıtları Dışa Aktar', act: 'export', value: 'JSON' })}
  ${row({ ic: 'mobile', label: 'Ana Ekrana Ekleme', act: 'install' })}
- </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.3.0</div>`;
+ </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.4.0</div>`;
 }
 function render() {
   const c = connection();
@@ -334,15 +360,15 @@ function configureDates() {
   editPrefs(
     'Bütçe Düzeni',
     `<div class="fields">
- <label class="field"><span>Başlangıç</span>${picker(p.start)}</label>
- <label class="field"><span>Maaş Günü</span><input type="number" min="1" max="31" value="${p.payday}" inputmode="numeric"></label>
- <label class="field"><span>Aylık Limit</span><select><option value="calendar">Takvim Ayı</option><option value="payday" ${p.month === 'payday' ? 'selected' : ''}>Maaş Dönemi</option></select></label></div>
+ <label class="field">${fieldName('cal', 'Başlangıç')}${picker(p.start)}</label>
+ <label class="field">${fieldName('income', 'Maaş Günü')}<input type="number" min="1" max="31" value="${p.payday}" inputmode="numeric"></label>
+ ${choice('month', 'Aylık Limit', { calendar: 'Takvim Ayı', payday: 'Maaş Dönemi' }, p.month)}</div>
  <p>Maaş döneminde aylık limit maaş gününde yenilenir. Seçtiğin gün o ayda yoksa ayın son günü kullanılır. Maaşını hesabına geçtiğinde gelir olarak ekleyebilirsin.</p>`,
     (draft, el) => ({
       ...draft,
-      start: $('[type=date]', el).value,
+      start: $('[data-picker=date]', el).value,
       payday: Number($('[type=number]', el).value),
-      month: $('select', el).value,
+      month: $('[data-select=month]', el).value,
     }),
   );
 }
@@ -531,6 +557,8 @@ async function action(el) {
     }
     case 'calendar':
       return calendar(selected, changeDate);
+    case 'uncategorized':
+      return reviewPending();
     case 'ledger':
       return book(id);
     case 'plans':
@@ -567,20 +595,15 @@ async function action(el) {
     case 'format':
       return editPrefs(
         'Telegram Raporları',
-        `<label class="field"><select aria-label="Rapor Görünümü">${Object.entries({
-          both: 'Tablo ve Grafik',
-          table: 'Yalnızca Tablo',
-          chart: 'Yalnızca Grafik',
-        })
-          .map(
-            ([k, v]) =>
-              `<option value="${k}" ${model().prefs.report === k ? 'selected' : ''}>${v}</option>`,
-          )
-          .join(
-            '',
-          )}</select></label><p>Kategori adını yazdığında bu görünüm kullanılır. İstediğin zaman “Market bu hafta tablo” gibi bir sorgu da gönderebilirsin.</p>`,
-        (p, el) => ({ ...p, report: $('select', el).value }),
+        `${choice('report', 'Rapor Görünümü', { both: 'Tablo ve Grafik', table: 'Yalnızca Tablo', chart: 'Yalnızca Grafik' }, model().prefs.report)}<p>Kategori adını yazdığında bu görünüm kullanılır. İstediğin zaman “Market bu hafta tablo” gibi bir sorgu da gönderebilirsin.</p>`,
+        (p, el) => ({ ...p, report: $('[data-select=report]', el).value }),
       );
+    case 'siri':
+      return showSiri(() => {
+        const button = $('[data-act=link]');
+        if (button) button.click();
+        else toast('Telegram’daki cihaz onayını tamamla.');
+      });
     case 'link':
       if (
         await actions(

@@ -215,7 +215,54 @@ try {
   const planned = await api('sync', { op: operation('prefs', latest) });
   assert.ok(planned.status.nextEvent > Date.now());
   console.log('Pages erişimi, alacak hatırlatması ve sıradaki bildirim doğrulandı.');
+  const siriCall = async (code, text, status = 200) => {
+    const response = await mf.dispatchFetch(origin + '/api/quick', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8', authorization: 'Bearer ' + code },
+      body: JSON.stringify({ text }),
+    });
+    const value = await response.text();
+    assert.equal(response.status, status, value);
+    assert.match(response.headers.get('content-type'), /^text\/plain/);
+    return value;
+  };
+  const countBefore = (await api('sync')).state.entries.length;
+  await siriCall(link.token, 'Kahve 5 TL', 401);
+  const { code } = await api('siri/issue');
+  assert.ok((await api('sync')).status.siri);
+  await post('/api/sync', {}, code, 401);
+  await post('/api/siri/issue', {}, code, 401);
+  await post('/api/unlink', {}, code, 401);
+  await post('/api/siri/revoke', {}, code, 401);
+  assert.match(await siriCall(code, 'Taksi 40 TL market 210 TL'), /eklenmedi/);
+  assert.equal((await api('sync')).state.entries.length, countBefore);
+  const spent = "Dün Migros'ta iki yüz elli beş lira altmış kuruş harcadım.";
+  const replies = await Promise.all([siriCall(code, spent), siriCall(code, spent)]);
+  assert.ok(replies.some((s) => s.includes('Kategorisiz')));
+  assert.ok(replies.some((s) => s.includes('İkinci kez eklenmedi')));
+  const item = (await api('sync')).state.entries[0];
+  assert.equal(item.category, 'uncategorized');
+  assert.equal(item.title, 'Migros');
+  assert.equal(item.cents, 25560);
+  const alert = await expectMessage((m) => m.text?.includes('Migros · 255,60 TL'));
+  assert.match(alert.text, /Günlük/);
+  assert.equal(sent.filter((m) => m.text?.includes('Migros · 255,60 TL')).length, 1);
+  const changed = await api('sync', {
+    op: operation('edit', { ...item, category: 'market', title: 'Migros Jet' }),
+  });
+  assert.equal(changed.state.entries[0].category, 'market');
+  assert.equal(changed.state.entries.length, countBefore + 1);
+  const renewed = (await api('siri/issue')).code;
+  await siriCall(code, spent, 401);
+  assert.match(await siriCall(renewed, 'Öğle yemeği için 400 lira harcadım kategorisi yemek'), /Yemek/);
+  await api('siri/revoke');
+  assert.equal((await api('sync')).status.siri, false);
+  await siriCall(renewed, spent, 401);
+  const finalCode = (await api('siri/issue')).code;
+  assert.equal((await api('sync')).state.entries.length, countBefore + 2);
+  console.log('Siri kaydı, yinelenen istek, tek bildirim, düzenleme ve erişim sınırları doğrulandı.');
   await api('unlink');
+  await siriCall(finalCode, spent, 401);
   await api('sync', {}, 401);
   console.log('Bağlantısı kesilen cihazın erişimi sona erdi.');
 } finally {

@@ -95,6 +95,21 @@ export async function startLink() {
   });
   refresh();
 }
+export async function siriCode(revoke = false) {
+  if (!record.token) throw Error('Önce Telegram’a bağlan.');
+  const token = record.token;
+  let result;
+  try {
+    result = await request(revoke ? 'siri/revoke' : 'siri/issue', {}, token);
+  } catch (e) {
+    throw Error(e.status ? e.message : 'Sunucuya ulaşılamadı. İnternet bağlantını kontrol et.');
+  }
+  if (!revoke && !/^cp_[a-z0-9]{48}$/.test(result.code)) throw Error('Kod oluşturulamadı.');
+  await change((r) => {
+    if (r.token === token) r.status = { ...r.status, siri: !revoke };
+  });
+  return result.code;
+}
 export async function command(path) {
   await request(path);
   if (path === 'unlink')

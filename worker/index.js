@@ -5,7 +5,20 @@ import { pngChart } from './raster.js';
 import { deliver, privateUpdate, tg, transcribe } from './telegram.js';
 import { Ledger, help } from './ledger.js';
 import { buttons } from './reports.js';
-import { UID } from '../web/js/domain.js';
+import { UID, cleanText, fold } from '../web/js/domain.js';
+import { addSpoken, SpokenError } from './siri.js';
+
+const plain = (message, status = 200) =>
+  new Response(message, {
+    status,
+    headers: { 'cache-control': 'no-store', 'content-type': 'text/plain; charset=utf-8' },
+  });
+const invalidSiri = () =>
+  plain('Siri kodu geçersiz. Cep Payı’nda Ayarlar bölümünden kestirmeyi yeniden bağla.', 401);
+function clearSiri(db, device) {
+  db.del('siri:' + device);
+  db.del('siriLast:' + device);
+}
 
 const json = (body, status = 200) =>
   Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
@@ -38,9 +51,12 @@ async function route(req, env) {
   const url = new URL(req.url);
   const path = url.pathname;
   if (path === '/health')
-    return json({ service: 'cep-payi', version: '0.3.0', telegram: ready(env), voice: !!env.AI });
+    return json({ service: 'cep-payi', version: '0.4.0', telegram: ready(env), voice: !!env.AI });
   if (!path.startsWith('/api/') && path !== '/telegram/webhook') return env.ASSETS.fetch(req);
   if (req.method !== 'POST') return json({ error: 'Bu istek desteklenmiyor.' }, 405);
+  const quick = path === '/api/quick';
+  if (quick && !ready(env))
+    return plain('Harcama eklenmedi. Önce Cep Payı’nda Telegram kurulumunu tamamla.', 503);
   if (!ready(env))
     return json(
       {
@@ -54,16 +70,20 @@ async function route(req, env) {
       return json({}, 403);
   } else {
     if (
-      (req.headers.get('origin') !== url.origin &&
+      (!(quick && !req.headers.has('origin')) &&
+        req.headers.get('origin') !== url.origin &&
         (!env.PAGES_ORIGIN || req.headers.get('origin') !== env.PAGES_ORIGIN)) ||
       !req.headers.get('content-type')?.includes('application/json')
     )
       return json({}, 403);
-    if (path.startsWith('/api/link/') && env.LIMITER) {
+    if ((quick || path.startsWith('/api/link/')) && env.LIMITER) {
       const { success } = await env.LIMITER.limit({
-        key: req.headers.get('CF-Connecting-IP') || 'local',
+        key: (quick ? 'quick:' : '') + (req.headers.get('CF-Connecting-IP') || 'local'),
       });
-      if (!success) return json({ error: 'Bir dakika sonra yeniden dene.' }, 429);
+      if (!success)
+        return quick
+          ? plain('Bir dakika sonra tekrar dene.', 429)
+          : json({ error: 'Bir dakika sonra yeniden dene.' }, 429);
     }
   }
   return env.ACCOUNT.get(env.ACCOUNT.idFromName('owner:' + env.TELEGRAM_USER_ID)).fetch(req);
@@ -153,7 +173,9 @@ export class Account extends DurableObject {
         );
         const edit = u.callback_query.message.message_id;
         if (approval[1] === 'reject') return db.enqueue({ edit, text: 'Bağlantı isteği reddedildi.' });
-        db.put('devices', [...(db.get('devices') || []).slice(-4), pass.hash]);
+        const previous = db.get('devices') || [];
+        for (const device of previous.slice(0, -4)) clearSiri(db, device);
+        db.put('devices', [...previous.slice(-4), pass.hash]);
         db.enqueue({ edit, text: '<b>Cep Payı bağlandı.</b>\n\n' + help });
       });
     } else db.receive(u, text);
@@ -186,10 +208,43 @@ export class Account extends DurableObject {
       await this.running;
     }
   }
+  async quick(req) {
+    const token = /^Bearer (cp_[a-z0-9]{48})$/.exec(req.headers.get('authorization') || '')?.[1];
+    if (!token) return invalidSiri();
+    const raw = await req.text();
+    if (raw.length > 2000) return plain('Kayıt eklenmedi. Daha kısa bir cümle söyle.', 413);
+    let text;
+    try {
+      text = JSON.parse(raw)?.text;
+    } catch {
+      return plain('Kestirmeden gelen metin okunamadı.', 400);
+    }
+    const hash = await digest(token);
+    const fingerprint = await digest(
+      hash + '|' + (typeof text === 'string' ? fold(cleanText(text)) : ''),
+    );
+    const db = this.db;
+    const findOwner = () =>
+      (db.get('devices') || []).find((device) => db.get('siri:' + device) === hash);
+    const owner = findOwner();
+    if (!owner) return invalidSiri();
+    await this.arm();
+    if (findOwner() !== owner) return invalidSiri();
+    let reply;
+    try {
+      reply = addSpoken(db, owner, text, fingerprint);
+    } catch (e) {
+      if (e instanceof SpokenError) return plain(e.message);
+      throw e;
+    }
+    this.flush();
+    return plain(reply);
+  }
   async fetch(req) {
     const { pathname: path, origin } = new URL(req.url),
       db = this.db;
     try {
+      if (path === '/api/quick') return await this.quick(req);
       const raw = await req.text();
       if (raw.length > 150000) return json({}, 413);
       const body = JSON.parse(raw || '{}');
@@ -208,7 +263,7 @@ export class Account extends DurableObject {
           );
         }
       }
-      const token = req.headers.get('authorization')?.slice(7) || '';
+      const token = /^Bearer ([a-z0-9]{48})$/.exec(req.headers.get('authorization') || '')?.[1] || '';
       if (!/^[a-z0-9]{48}$/.test(token)) return json({}, 401);
       const hash = await digest(token),
         devices = db.get('devices') || [];
@@ -219,7 +274,21 @@ export class Account extends DurableObject {
           active: (db.get('links') || []).some((x) => x.hash === hash && x.expires > Date.now()),
         });
       if (!linked) return json({ error: 'Telegram bağlantısını yenile.' }, 401);
+      if (path === '/api/siri/issue') {
+        // Her telefonun tek bir yazma izni vardır. Eşitleme anahtarı kestirmeye verilmez.
+        const code = 'cp_' + UID() + UID();
+        const siriHash = await digest(code);
+        if (!(db.get('devices') || []).includes(hash))
+          return json({ error: 'Cihazı yeniden bağla.' }, 401);
+        db.put('siri:' + hash, siriHash);
+        return json({ code });
+      }
+      if (path === '/api/siri/revoke') {
+        clearSiri(db, hash);
+        return json({ ok: true });
+      }
       if (path === '/api/unlink') {
+        clearSiri(db, hash);
         db.put(
           'devices',
           devices.filter((x) => x !== hash),
@@ -242,7 +311,7 @@ export class Account extends DurableObject {
           }
           this.flush();
         }
-        return json({ state: db.read(), status: db.status() });
+        return json({ state: db.read(), status: { ...db.status(), siri: !!db.get('siri:' + hash) } });
       }
       if (path === '/api/retry' || path === '/api/test') {
         await this.arm();
@@ -253,6 +322,8 @@ export class Account extends DurableObject {
       }
       return json({}, 404);
     } catch {
+      if (path === '/api/quick')
+        return plain('Kayıt doğrulanamadı. Cep Payı’nda hareketlerini kontrol et.', 503);
       return json({ error: 'İşlem tamamlanamadı.' }, 503);
     }
   }

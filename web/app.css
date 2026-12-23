@@ -183,8 +183,7 @@ body {
 }
 button,
 input,
-textarea,
-select {
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -1068,8 +1067,6 @@ button.cell:active {
   position: absolute;
   inset: 0;
   background: color-mix(in srgb, #131b2e 40%, transparent);
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
   opacity: 0;
   transition: opacity 0.35s ease;
 }
@@ -1084,13 +1081,11 @@ button.cell:active {
   background: var(--bg);
   border-radius: 28px 28px 0 0;
   transform: translate3d(0, 105%, 0);
-  transition:
-    transform 0.55s var(--spring),
-    bottom 0.25s ease;
+  transition: transform 0.38s var(--ease);
   display: flex;
   flex-direction: column;
   box-shadow: 0 -8px 32px rgba(19, 27, 46, 0.14);
-  will-change: transform;
+  contain: layout style;
 }
 .sheet.auto {
   background: var(--card);
@@ -1144,6 +1139,8 @@ button.cell:active {
   opacity: 0.5;
 }
 .sheet-body {
+  min-height: 0;
+  scroll-padding-block: 12px;
   flex: 1;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
@@ -1560,8 +1557,7 @@ html.sheet-open #toast {
   overflow: hidden;
 }
 .form input,
-.form textarea,
-.form select {
+.form textarea {
   border: 0;
   background: transparent;
   outline: none;
@@ -1599,8 +1595,7 @@ html.sheet-open #toast {
   font-weight: 650;
   color: var(--label-2);
 }
-.field input,
-.field select {
+.field input {
   font-weight: 650;
   text-align: right;
   width: 50px;
@@ -1630,7 +1625,7 @@ html.sheet-open #toast {
   padding: 12px 12px 12px 14px;
 }
 .speech:focus-within,
-.fields:focus-within,
+.fields:has(input:focus),
 .form .single:focus {
   outline: 2px solid var(--pc);
   outline-offset: 1px;
@@ -1686,20 +1681,6 @@ html.sheet-open #toast {
 .field .picker {
   text-align: right;
 }
-.picker:focus-within {
-  outline: 2px solid var(--accent);
-  border-radius: 5px;
-}
-.temporal .picker input,
-.field .picker input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
-  font-size: 16px;
-}
 .form ::placeholder {
   color: var(--label-3);
   opacity: 1;
@@ -1751,6 +1732,10 @@ html.sheet-open #toast {
 }
 .sheet.auto .sheet-body {
   overscroll-behavior-y: contain;
+}
+html.sheet-open .tabbar {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 .sheet.kb .form {
   padding-bottom: 14px;
@@ -2029,13 +2014,6 @@ html.sheet-open #toast {
   background: var(--accent);
   color: var(--card);
 }
-.schedule-editor select {
-  max-width: 68%;
-  font-size: 14px;
-}
-.schedule-editor .field {
-  gap: 4px;
-}
 .example {
   font-size: 13px;
   color: var(--label-2);
@@ -2177,8 +2155,7 @@ html.sheet-open #toast {
   .weekday-choices button {
     font-size: 11px;
   }
-  .schedule-editor .field span,
-  .schedule-editor select {
+  .schedule-editor .field span {
     font-size: 12px;
   }
   .cash-summary b {
@@ -2340,9 +2317,9 @@ html.sheet-open #toast {
 .viz-heading strong {
   font-size: 14px;
 }
-.viz-heading span,
-.viz-heading select,
-.table-options select,
+.viz-heading > span,
+.viz-heading .menu-chip,
+.table-options .menu-chip,
 .trend-head button {
   background: var(--fill);
   color: var(--accent);
@@ -2353,7 +2330,7 @@ html.sheet-open #toast {
   padding: 7px 10px;
   border-radius: 12px;
 }
-.table-options select {
+.table-options .menu-chip {
   background: var(--card);
   font-size: 13px;
   color: var(--label);
@@ -2852,4 +2829,386 @@ html.sheet-open #toast {
   .mini-report i {
     animation: pie-in 0.5s var(--spring) backwards;
   }
+}
+
+/* Aynı hizayı kullanan menüler, tarih ve saat alanları. */
+.field .field-label,
+.option-list button,
+.menu-chip,
+.picker,
+.date-top,
+.date-top [data-view],
+.time-fields,
+.minute-chips {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.field .field-label {
+  flex: none;
+  color: var(--label);
+  font-size: 14px;
+  letter-spacing: -0.018em;
+}
+.field-label i,
+.option-list i,
+.entry-label,
+.siri-hero i {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.field-label .i,
+.option-list i .i {
+  width: 18px;
+  height: 18px;
+}
+.entry-label {
+  padding: 6px;
+}
+.field.menu-field,
+.field:has(.field-label) {
+  gap: 7px;
+  padding: 11px 12px;
+  min-height: 56px;
+}
+.menu-field .menu-value,
+.field .picker {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--label-2);
+  text-align: right;
+  overflow-wrap: anywhere;
+  letter-spacing: -0.012em;
+}
+.menu-field .menu-value {
+  max-width: 54%;
+  line-height: 1.35;
+}
+.field .picker {
+  justify-content: flex-end;
+  gap: 7px;
+  align-self: stretch;
+  white-space: normal;
+}
+.menu-caret,
+.temporal .menu-caret {
+  width: 14px;
+  height: 14px;
+  color: var(--accent);
+  stroke-width: 2.3;
+}
+.picker {
+  min-width: 0;
+  justify-content: space-between;
+  gap: 3px;
+  align-self: stretch;
+}
+.temporal .picker {
+  font-size: 14px;
+}
+.menu-chip {
+  min-height: 38px;
+  gap: 5px;
+  max-width: 62%;
+}
+.menu-chip .menu-icon {
+  width: 17px;
+  height: 17px;
+  color: var(--accent);
+}
+.menu-chip .menu-value {
+  overflow-wrap: anywhere;
+}
+:is(
+  .menu-chip,
+  .picker,
+  .menu-field,
+  .option-list button,
+  .date-panel button,
+  .minute-chips button,
+  .time-part button
+):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.choice-sheet.auto {
+  max-height: min(82%, calc(100% - var(--kb, 0px) - var(--safe-t) - 8px));
+  background: var(--bg);
+}
+.choice-sheet .sheet-nav {
+  grid-template-columns: 68px minmax(0, 1fr) 68px;
+}
+.choice-sheet.auto .sheet-body {
+  padding: 8px 16px calc(20px + var(--safe-b));
+}
+.option-list {
+  border-radius: 19px;
+  background: var(--card);
+  padding: 5px;
+  box-shadow: var(--card-shadow);
+}
+.option-list button {
+  width: 100%;
+  padding: 10px;
+  min-height: 54px;
+  font-size: 15px;
+  font-weight: 650;
+  text-align: left;
+  line-height: 1.4;
+  border-radius: 14px;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.option-list button[aria-checked='true'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.option-list button[aria-checked='true'] i {
+  background: var(--accent);
+  color: var(--card);
+}
+.option-tick {
+  width: 18px;
+  height: 18px;
+  margin-left: auto;
+  stroke-width: 2.6;
+}
+.option-list button[aria-checked='false'] .option-tick {
+  visibility: hidden;
+}
+.menu-field:active,
+.menu-chip:active,
+.option-list button:active,
+.picker:active,
+.minute-chips button:active {
+  opacity: 0.68;
+}
+.date-panel,
+.time-panel {
+  background: var(--card);
+  padding: 12px;
+  display: grid;
+  gap: 14px;
+  border-radius: 21px;
+  box-shadow: var(--card-shadow);
+}
+.date-top {
+  justify-content: space-between;
+}
+.date-top [data-view] {
+  font-size: 17px;
+  font-weight: 750;
+}
+.date-top [data-view] .i {
+  width: 15px;
+  color: var(--accent);
+}
+.date-grid,
+.months-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+  gap: 4px 1px;
+  align-items: center;
+}
+.months-grid {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+}
+.date-grid span {
+  font-size: 12px;
+  color: var(--label-2);
+  font-weight: 700;
+  padding-bottom: 6px;
+}
+.date-grid button,
+.months-grid button,
+.minute-chips button,
+.time-part button {
+  display: grid;
+  place-items: center;
+  min-height: 40px;
+  border-radius: 14px;
+  font-size: 15px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.date-grid button {
+  border-radius: 50%;
+  aspect-ratio: 1;
+  min-height: 0;
+  width: min(100%, 42px);
+  margin: auto;
+}
+.months-grid button,
+.date-grid [aria-current],
+.minute-chips button,
+.time-part button {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.date-panel button[aria-pressed='true'],
+.date-panel button:not(:disabled):active {
+  background: var(--accent);
+  color: var(--card);
+}
+.time-fields,
+.minute-chips {
+  justify-content: center;
+  gap: 12px;
+}
+.time-fields b {
+  font-size: 28px;
+  color: var(--label-2);
+}
+.time-part {
+  display: grid;
+  gap: 6px;
+  width: 92px;
+}
+.time-part input {
+  color: var(--label);
+  border: 0;
+  border-radius: 15px;
+  background: var(--fill);
+  width: 100%;
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  text-align: center;
+  padding: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.time-part .i {
+  width: 17px;
+  height: 17px;
+}
+.minute-chips button {
+  flex: 1;
+  background: var(--fill);
+}
+@media (max-width: 374px) {
+  .field.menu-field,
+  .field:has(.field-label) {
+    padding-inline: 9px;
+    gap: 5px;
+  }
+  .field .field-label,
+  .field .picker,
+  .menu-field .menu-value {
+    font-size: 12px;
+    gap: 5px;
+  }
+  .field-label i {
+    width: 25px;
+    height: 25px;
+    border-radius: 8px;
+  }
+  .field-label i .i {
+    width: 16px;
+    height: 16px;
+  }
+  .temporal .picker {
+    font-size: 12px;
+  }
+  .temporal .menu-caret {
+    display: none;
+  }
+  .viz-heading strong {
+    font-size: 12px;
+  }
+  .menu-chip .menu-icon {
+    display: none;
+  }
+}
+.form input[type='number'] {
+  appearance: textfield;
+}
+.form input[type='number']::-webkit-inner-spin-button,
+.form input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.siri-hero,
+.siri-demo > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.siri-hero,
+.siri-step {
+  background: var(--card);
+  padding: 16px;
+  border-radius: 20px;
+  box-shadow: var(--card-shadow);
+}
+.siri-hero i {
+  background: var(--grad);
+  color: #fff;
+  width: 54px;
+  height: 54px;
+  border-radius: 17px;
+}
+.siri-hero .i {
+  width: 32px;
+  height: 32px;
+  stroke-width: 1.7;
+}
+.siri-hero strong,
+.siri-step strong {
+  font-size: 17px;
+  letter-spacing: -0.02em;
+}
+.siri-hero p,
+.siri-step p {
+  margin: 4px 0 0;
+}
+.siri-demo,
+.siri-step {
+  display: grid;
+  gap: 10px;
+}
+.siri-demo {
+  background: var(--accent-soft);
+  padding: 15px;
+  border-radius: 18px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.siri-demo > div {
+  border-top: 1px solid var(--sep);
+  padding-top: 10px;
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 13px;
+  gap: 6px;
+}
+.siri-demo span {
+  margin-left: auto;
+}
+.siri-ready {
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 650;
+}
+.siri-ready:empty {
+  display: none;
+}
+.siri-step a {
+  text-decoration: none;
+}
+.siri-step [data-siri='copy'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: none;
+}
+.review-link .cell-label {
+  font-size: 14px;
 }

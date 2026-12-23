@@ -100,6 +100,9 @@ const currencies = [
   'tl',
   'tlye',
   'tllik',
+  'tlluk',
+  'liram',
+  'tlilik',
   'turk',
   'kurus',
   'kurusa',
@@ -113,6 +116,7 @@ function cleanName(raw, prefs) {
     ([, r]) => r.test(base) || r.test(base.replace(/(?:tan|ten|dan|den|te|ta|de|da|a|e|ya|ye)$/, '')),
   );
   if (m) return m[2];
+  if (/^taksi(ye|de|den)?$/.test(base)) return 'Taksi';
   const key = Object.keys(cats(prefs)).find((k) =>
     [base, base.replace(/(?:ya|ye|ta|te|da|de|tan|ten|dan|den|a|e)$/, '')].includes(
       fold(label(prefs, k)),
@@ -127,6 +131,8 @@ export function parseExpense(text, prefs, at = now(), selectedDate = at.date) {
     .replace(/a\s*101/gi, 'A101')
     .replace(/[₺·]/g, ' ')
     .replace(/(\d)(tl|lira|kuruş)/giu, '$1 $2')
+    .replace(/(\d)['’](?:lik|lık|luk|lük)(?=\s|$)/giu, '$1')
+    .replace(/(\d)(?=bin\b|milyon\b)/giu, '$1 ')
     .replace(/[,!?;.](?=\s|$)/g, '')
     .replace(/\s+/g, ' ')
     .trim();
@@ -135,6 +141,7 @@ export function parseExpense(text, prefs, at = now(), selectedDate = at.date) {
     amounts = [],
     name = [];
   let date = selectedDate;
+  const isScale = (word) => ['bin', 'milyon', 'yuz', 'bucuk'].includes(word);
   for (let i = 0; i < tokens.length; i++) {
     const w = tokens[i];
     // “Bir kahve aldım, 120 lira ödedim” cümlesinde ilk sözcük tutar değildir.
@@ -143,7 +150,7 @@ export function parseExpense(text, prefs, at = now(), selectedDate = at.date) {
       tokens[i + 1] &&
       !isWord(tokens[i + 1]) &&
       !currencies.includes(tokens[i + 1]) &&
-      tokens.slice(i + 2).some((t) => isWord(t) || /^\d/.test(t))
+      (amounts.length || tokens.slice(i + 2).some((t) => isWord(t) || /^\d/.test(t)))
     )
       continue;
     if (['bugun', 'dun', 'evvelsi', 'onceki', 'evvelsigun', 'bugunku'].includes(w)) {
@@ -160,14 +167,71 @@ export function parseExpense(text, prefs, at = now(), selectedDate = at.date) {
     )
       continue;
     if (/^[+-]?\d[\d.,]*$/.test(w) || isWord(w)) {
+      const start = i;
       let cents;
-      if (isWord(w)) {
+      if (/^\d{1,3}$/.test(w) && isScale(tokens[i + 1])) {
+        // Dikte, "iki bin beş yüz" ifadesini "2 bin 500" olarak da yazabilir.
+        let total = 0,
+          rank = Infinity,
+          head = Number(w);
+        while (isScale(tokens[i + 1]) && tokens[i + 1] !== 'bucuk') {
+          const scale = { bin: 1000, milyon: 1000000, yuz: 100 }[tokens[++i]];
+          if (scale >= rank || !head) {
+            total = NaN;
+            break;
+          }
+          total += head * scale;
+          rank = scale;
+          head = 0;
+          if (/^\d{1,3}$/.test(tokens[i + 1]) && !tokens[i + 2]?.startsWith('kurus')) {
+            head = Number(tokens[++i]);
+            if (head >= scale) total = NaN;
+          } else if (isWord(tokens[i + 1]) && tokens[i + 1] !== 'bucuk') {
+            let end = i + 1;
+            while (isWord(tokens[end + 1])) end++;
+            const tail = spelled(tokens.slice(i + 1, end + 1));
+            if (tail === null || tail >= scale) total = NaN;
+            else total += tail;
+            i = end;
+            break;
+          }
+        }
+        if (tokens[i + 1] === 'bucuk') {
+          head += 0.5;
+          i++;
+        }
+        cents = parseMoney(String(total + head));
+      } else if (isWord(w)) {
         let j = i;
         while (j + 1 < tokens.length && isWord(tokens[j + 1])) j++;
         const value = spelled(tokens.slice(i, j + 1));
         cents = value === null ? null : parseMoney(String(value));
         i = j;
       } else cents = parseMoney(w);
+      if (tokens[i + 1] === 'bucuk') {
+        cents = null;
+        i++;
+      }
+      // “İki kişilik yemek 500 TL” veya “3 adet kahve 240 TL”.
+      // Ürün miktarını başlıkta tut, para tutarı gibi toplama.
+      if (
+        [
+          'adet',
+          'tane',
+          'kisilik',
+          'kilo',
+          'kilogram',
+          'kg',
+          'litre',
+          'metre',
+          'paket',
+          'porsiyon',
+          'kisiydik',
+        ].includes(tokens[i + 1])
+      ) {
+        name.push(...words.slice(start, i + 1));
+        continue;
+      }
       const isCoin = tokens[i + 1]?.startsWith('kurus');
       if (isCoin) {
         if (!cents || cents % 100 || cents >= 10000) amounts.push(null);

@@ -2,17 +2,9 @@ import { $, $$, sheet, esc, toast, confirmDanger, haptic } from './ui.js';
 import { UID, now, cats, label, cleanPrefs } from './domain.js';
 import { icon } from './icons.js';
 import { model, save, connection } from './store.js';
-import { picker } from './forms.js';
+import { choice, fieldName, picker } from './controls.js';
 import { DAYS, WINDOWS, OUTPUTS, repeatText, nextText, snapshot } from './repeat.js';
 
-function options(obj, selected) {
-  return Object.entries(obj)
-    .map(([k, v]) => `<option value="${k}" ${selected === k ? 'selected' : ''}>${esc(v)}</option>`)
-    .join('');
-}
-function pick(key, name, choices, value) {
-  return `<label class="field"><span>${name}</span><select data-select="${key}" aria-label="${name}">${options(choices, value)}</select></label>`;
-}
 export function plans() {
   const sh = sheet({ title: 'Bildirim Planları', left: 'Kapat', body: '', full: true });
   function draw() {
@@ -21,7 +13,7 @@ export function plans() {
       rules = p.schedules || [];
     sh.body.innerHTML = `<div class="form register">
    <div class="delivery">${icon('tg')}<span>${c.paired ? (c.pending || c.error ? 'Değişiklikler henüz sunucuya ulaşmadı.' : 'Özel Telegram sohbetin · İstanbul saati') : 'Planlarını kaydedebilirsin. Bildirim almak için Ayarlar’dan Telegram’a bağlan.'}</span></div>
-   <button class="field" data-receipt role="switch" aria-checked="${p.receipt !== false}"><span>İşlem Sonrası Bildirim</span><i class="switch"></i></button>
+   <button class="field" data-receipt role="switch" aria-checked="${p.receipt !== false}">${fieldName('bell', 'İşlem Sonrası Bildirim')}<i class="switch"></i></button>
    <div class="pay-line"><strong>Planlarım</strong><button class="pill-btn" data-create>${icon('plus')}Plan Ekle</button></div>
    ${!rules.length ? `<p>Haftalık bütçeni her pazar, aylık harcamalarını üç günde bir alabilirsin. Her plan için farklı bir saat seçebilirsin.</p>` : ''}
    ${rules
@@ -82,12 +74,12 @@ function editor(existing, done) {
     right: 'Kaydet',
     full: true,
     body: `<div class="form schedule-editor">
- <div class="fields">${pick('period', 'Hesap Dönemi', WINDOWS, r.period)}${pick('scope', 'Kategori', scopes, r.scope)}${pick('format', 'İçerik', OUTPUTS, r.format)}</div>
- <div class="fields">${pick('mode', 'Tekrar', kinds, r.mode)}
+ <div class="fields">${choice('period', 'Hesap Dönemi', WINDOWS, r.period)}${choice('scope', 'Kategori', scopes, r.scope, { icons: Object.fromEntries(Object.entries(cats(p)).map(([k, v]) => [k, v[1]])) })}${choice('format', 'İçerik', OUTPUTS, r.format)}</div>
+ <div class="fields">${choice('mode', 'Tekrar', kinds, r.mode)}
  <div class="weekday-choices">${DAYS.map((day, i) => `<button data-weekday="${i + 1}" aria-pressed="${r.days.includes(i + 1)}">${day}</button>`).join('')}</div>
- <label class="field interval"><span>Kaç günde bir?</span><input aria-label="Gün Aralığı" type="number" inputmode="numeric" min="1" max="365" value="${r.mode === 'days' ? 3 : r.step}"></label>
- <label class="field"><span>İlk Tarih</span>${picker(r.start)}</label>
- <label class="field"><span>Gönderim Saati</span>${picker(r.time, 'time')}</label></div>
+ <label class="field interval">${fieldName('calendarRange', 'Kaç günde bir?')}<input aria-label="Gün Aralığı" type="number" inputmode="numeric" min="1" max="365" value="${r.mode === 'days' ? 3 : r.step}"></label>
+ <label class="field">${fieldName('cal', 'İlk Tarih')}${picker(r.start)}</label>
+ <label class="field">${fieldName('clock', 'Gönderim Saati')}${picker(r.time, 'time')}</label></div>
  <p class="plan-next" aria-live="polite"></p>
  <div class="example"></div>
  ${existing ? '<button class="delete-link" data-drop>Planı Sil</button>' : ''}
@@ -100,8 +92,8 @@ function editor(existing, done) {
       id: r.id,
       enabled: r.enabled,
       days: $$('[data-weekday][aria-pressed=true]', sh.body).map((b) => Number(b.dataset.weekday)),
-      time: $('[type=time]', sh.body).value,
-      start: $('[type=date]', sh.body).value,
+      time: $('[data-picker=time]', sh.body).value,
+      start: $('[data-picker=date]', sh.body).value,
       step: Number($('[type=number]', sh.body).value),
     };
     for (const key of ['period', 'scope', 'format', 'mode']) draft[key] = field(key).value;
@@ -160,7 +152,9 @@ function editor(existing, done) {
     )
       await storePlan(true);
   };
-  sh.body.oninput = paint;
+  sh.body.oninput = (e) => {
+    if (e.target.matches('input')) paint();
+  };
   sh.body.onchange = paint;
   paint();
 }

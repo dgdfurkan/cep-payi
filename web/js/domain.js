@@ -13,6 +13,7 @@ export const CATEGORIES = {
   giyim: ['Giyim', 'gift', '#c04788', '🛍️'],
   eglence: ['Eğlence', 'film', '#684fc1', '🎬'],
   egitim: ['Eğitim', 'book', '#3b66b6', '📚'],
+  uncategorized: ['Kategorisiz', 'untagged', '#637488', ''],
   diger: ['Diğer', 'card', '#667586', '💳'],
 };
 export const UID = () => crypto.randomUUID().replaceAll('-', '').slice(0, 24);
@@ -200,7 +201,10 @@ export function cleanPrefs(raw, rev) {
     receipt: raw.receipt !== false,
   };
   const taken = new Set([
-    ...Object.values(CATEGORIES).map((c) => fold(c[0])),
+    // Eski sürümde 'Kategorisiz' adıyla oluşturulan özel kayıtlar düzenlenebilsin.
+    ...Object.entries(CATEGORIES)
+      .filter(([key]) => key !== 'uncategorized')
+      .map(([, c]) => fold(c[0])),
     'genel',
     'tum',
     'hepsi',
