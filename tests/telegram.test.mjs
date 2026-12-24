@@ -604,3 +604,25 @@ test('Telegram’da komut, düğme ve Türkçe istekler çalışır. Geçersiz t
   assert.equal(b.read().entries.length, 0);
   assert.equal(b.get('draft'), null);
 });
+
+test('Telegram’da sesli ürün tanıma, açık kategori ve tutar düzeltme birlikte çalışır', (t) => {
+  const db = book(t);
+  let n = 1100;
+  for (const [phrase, expected] of [
+    ['A 101’de 450 lira alışveriş yaptım', 'market'],
+    ['A101’den bir mont aldım 750 lira', 'giyim'],
+    ['Dün pazar alışverişine 300 lira verdim', 'market'],
+    ['Pazar günü otoparka 120 lira ödedim', 'ulasim'],
+    ['A101’den kitap aldım 350 TL', 'egitim'],
+    ['Dışarıda bir kahve içtim 70 lira', 'kahve'],
+    ['A101’den ayakkabı aldım 500 TL kategorisi market', 'market'],
+  ]) {
+    const u = update(n++, '');
+    u.message.voice = { duration: 4 };
+    db.receive(u, phrase);
+    assert.equal(db.get('draft').entry.category, expected, phrase);
+    db.receive(update(n++, '240 TL'));
+    assert.equal(db.get('draft').entry.category, expected);
+  }
+  assert.equal(db.read().entries.length, 0);
+});

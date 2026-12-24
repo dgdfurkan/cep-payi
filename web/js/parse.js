@@ -1,52 +1,84 @@
 import { add, cats, cleanText, fold, now, parseMoney, label } from './domain.js';
-import { suggestIcon } from './symbols.js';
+import { classify, merchantName } from './classify.js';
 
-const merchants = [
-  ['market', /^(migros|m[iı]gros|mikros)$/, 'Migros'],
-  ['market', /^bim$/, 'BİM'],
-  ['market', /^sok$/, 'Şok'],
-  ['market', /^a101$/, 'A101'],
-  ['market', /^carrefour(sa)?$/, 'CarrefourSA'],
-  ['market', /^file$/, 'FİLE'],
-  ['market', /^getir$/, 'Getir'],
-  ['kahve', /^star ?(bucks|baks)$/, 'Starbucks'],
-  ['kahve', /^espresso ?lab$/, 'Espressolab'],
-  ['yemek', /^yemek ?sepeti$/, 'Yemeksepeti'],
-  ['abonelik', /^netfli(ks|x)$/, 'Netflix'],
-  ['abonelik', /^spotify$/, 'Spotify'],
-  ['abonelik', /^icloud$/, 'iCloud'],
-  ['ulasim', /^uber$/, 'Uber'],
-];
-const keywords = {
-  market: /\b(market|migros|bim|sok|a101|manav|kasap|bakkal|carrefour|getir|gida|pazar|ekmek|firin)/,
-  kahve: /\b(kahve|starbucks|kafe|latte|espresso|cay\b)/,
-  yemek:
-    /\b(yemek|lokanta|restoran|doner|pizza|burger|kebap|kahvalti|ogle yemegi|aksam yemegi|simit|pogaca)/,
-  ulasim:
-    /\b(ulasim|taksi|metro|otobus|dolmus|benzin|motorin|yakit|otopark|istanbulkart|uber|arac|bilet)/,
-  abonelik: /\b(abonelik|netflix|spotify|icloud|youtube|disney|chatgpt)/,
-  fatura: /\b(fatura|elektrik|dogal ?gaz|internet|telefon|su\b)/,
-  saglik: /\b(saglik|ilac|eczane|doktor|hastane|muayene|dis hekimi)/,
-  ev: /\b(ev\b|kira|aidat|mobilya|temizlik)/,
-  giyim: /\b(giyim|kiyafet|ayakkabi|pantolon|kazak|tisort|gomlek)/,
-  eglence: /\b(eglence|sinema|oyun|konser|tiyatro)/,
-  egitim: /\b(egitim|kitap|kurs|okul)/,
-};
+const markers = new Set([
+  'kategori',
+  'kategorim',
+  'kategorisi',
+  'kategoriyi',
+  'kategorisini',
+  'kategorisine',
+  'kategorisinde',
+  'kategorisiyle',
+  'kategoriden',
+  'kategoride',
+  'etiketi',
+  'etiket',
+]);
+const afterName = new Set(['kategorisine', 'kategorisinde', 'kategorisiyle', 'kategorisinden']);
+const aliases = { fatura: 'fatura', abonelik: 'abonelik', ulastirma: 'ulasim' };
+export function extractCategory(words, prefs) {
+  const keys = words.map(fold);
+  const index = keys.findIndex((w) => markers.has(w) || afterName.has(w));
+  if (index < 0) {
+    if (keys.includes('kategorisiz'))
+      return { words: words.filter((w) => fold(w) !== 'kategorisiz'), category: 'uncategorized' };
+    return { words };
+  }
+  const names = Object.entries(cats(prefs)).map(([id, c]) => [id, fold(c[0]).split(' ')]);
+  for (const [name, id] of Object.entries(aliases)) names.push([id, [name]]);
+  names.sort((a, b) => b[1].length - a[1].length);
+  let start = index,
+    end = index + 1;
+  while (['olarak', 'da', 'de', 'ise', 'adi', 'su'].includes(keys[end])) end++;
+  const match = (pos, tokens) => pos >= 0 && tokens.every((w, j) => keys[pos + j] === w);
+  for (const backwards of afterName.has(keys[index]) ? [true, false] : [false, true]) {
+    for (const [key, tokens] of names) {
+      if (!match(backwards ? start - tokens.length : end, tokens)) continue;
+      if (backwards) start -= tokens.length;
+      else end += tokens.length;
+      return { category: key, words: [...words.slice(0, start), ...words.slice(end)] };
+    }
+  }
+  // Tanınmayan kategori yeni bir kategori oluşturmaz. Söylenen ad notta korunur.
+  if (
+    index > 0 &&
+    keys.slice(0, index).some((w) => /\d|^tl|^lira|^kurus/.test(w)) &&
+    !keys.slice(index + 1).some((w) => /\d|^tl|^lira|^kurus/.test(w))
+  ) {
+    return { category: 'uncategorized', words: words.slice(0, index), unmatched: true };
+  }
+  return { category: 'uncategorized', words: words.filter((_, i) => i !== index), unmatched: true };
+}
+export const hasCategoryMarker = (words) =>
+  words.some((w) => markers.has(fold(w)) || afterName.has(fold(w)));
+
 export function categoryOf(s, prefs) {
   const x = fold(s);
-  const hint = suggestIcon(x);
-  const matches = Object.entries(prefs.custom || {}).filter(([, v]) => v[1] === hint);
-  return (
-    merchants.find(([, r]) => r.test(x))?.[0] ||
-    Object.keys(cats(prefs)).find((k) => fold(label(prefs, k)) === x) ||
-    Object.keys(prefs.custom || {}).find((k) =>
-      (' ' + x + ' ').includes(' ' + fold(label(prefs, k)) + ' '),
-    ) ||
-    (hint === 'users' && matches.length === 1 && fold(matches[0][1][0]) === 'aile' && matches[0][0]) ||
-    Object.keys(keywords).find((k) => keywords[k].test(x)) ||
-    'diger'
+  const custom = Object.entries(prefs.custom || {}).sort((a, b) => b[1][0].length - a[1][0].length);
+  const direct = Object.entries(cats(prefs)).find(([, v]) => fold(v[0]) === x);
+  if (direct) return direct[0];
+  const match = custom.find(
+    ([, v]) =>
+      (' ' + x + ' ').includes(' ' + fold(v[0]) + ' ') &&
+      !(fold(v[0]) === 'aile' && /\baile yemegi\b/.test(x)),
   );
+  if (match) return match[0];
+  const guess = classify(x);
+  if (guess) return guess.category;
+  if (/\b(?:esime|esim|aileme|ailem|anneme|babama|cocuguma|harclik)\b/.test(x)) {
+    const family = custom.filter(([, v]) => /^(?:aile|aile destegi)$/.test(fold(v[0])));
+    if (family.length === 1) return family[0][0];
+  }
+  return 'diger';
 }
+// İşlem ayrıntısını başlıktan türetir. Elle seçilen kategori ve özel simgeler korunur.
+export function itemDetail(title, category) {
+  if (!title || !category || category === 'uncategorized') return null;
+  const item = classify(fold(title));
+  return item?.category === category ? item : null;
+}
+
 const units = { sifir: 0, bir: 1, iki: 2, uc: 3, dort: 4, bes: 5, alti: 6, yedi: 7, sekiz: 8, dokuz: 9 };
 const tens = {
   on: 10,
@@ -107,16 +139,46 @@ const currencies = [
   'kurus',
   'kurusa',
 ];
+// Yalnızca tamamını tanıdığımız kısa ifadeleri düzelt. Ayrıntılı açıklamayı koru.
+const shortTitles = [
+  [/^semt pazari(?:n(?:a|da|dan))?$/, 'Semt Pazarı'],
+  [/^pazar(?:dan|da|a)?$/, 'Pazar Alışverişi'],
+  [/^(?:otopark(?:a|ta|tan)?|oto park)(?: ucreti(?:ne)?)?$/, 'Otopark'],
+  [/^ispark (?:otopark )?(?:ucreti|bedeli)$/, 'İSPARK'],
+  [/^taksi(?:ye|de|den)?$/, 'Taksi'],
+  [/^kitab(?:a|i)$/, 'Kitap'],
+  [/^mont(?:a|u)$/, 'Mont'],
+  [/^kislik mont(?:a|u)?$/, 'Kışlık Mont'],
+  [/^ayakkabi(?:ya|yi)?$/, 'Ayakkabı'],
+  [/^spor ayakkabi(?:ya|yi|si|sina)?$/, 'Spor Ayakkabı'],
+  [/^disari?da (?:bir )?kahve(?:ye| icti[mk])?$/, 'Dışarıda Kahve'],
+  [/^kahve icti[mk]$/, 'Kahve'],
+  [/^turk kahvesi(?:ne| icti[mk])?$/, 'Türk Kahvesi'],
+  [/^filtre kahve(?:ye| icti[mk])?$/, 'Filtre Kahve'],
+  [/^cay icti[mk]$/, 'Çay'],
+];
 function cleanName(raw, prefs) {
   let x = raw.replace(/\b(?:bir|için)\s*$/iu, '').trim();
-  x = x.replace(/\s+(?:marketi?|market alışverişi)$/iu, '');
+  const place = merchantName(fold(x));
+  if (place) return place;
+  const simple = x.replace(/\s+(?:marketi?|market alışverişi|[dt][ae]n?)$/iu, '');
+  if (simple !== x && merchantName(fold(simple))) x = simple;
   x = x.replace(/(?:'|’)(?:den|dan|ten|tan|te|ta|de|da|a|e|ya|ye|i|ı|u|ü|ya|ye)$/iu, '');
   const base = fold(x);
-  const m = merchants.find(
-    ([, r]) => r.test(base) || r.test(base.replace(/(?:tan|ten|dan|den|te|ta|de|da|a|e|ya|ye)$/, '')),
-  );
-  if (m) return m[2];
-  if (/^taksi(ye|de|den)?$/.test(base)) return 'Taksi';
+  const merchant = merchantName(base);
+  if (merchant) return merchant;
+  const concise = shortTitles.find(([re]) => re.test(base));
+  if (concise) return concise[1];
+  const park =
+    /^(?:otopark(?:a|ta)? )?(\d+|bir|iki|uc|dort|bes|alti|yedi|sekiz|dokuz|on) saat(?:lik)?(?: otopark(?:a|ta)?)?$/.exec(
+      base,
+    );
+  if (park && base.includes('otopark')) {
+    const count = x.split(' ')[base.startsWith('otopark') ? 1 : 0];
+    return (
+      count[0].toLocaleUpperCase('tr') + count.slice(1).toLocaleLowerCase('tr') + ' Saatlik Otopark'
+    );
+  }
   const key = Object.keys(cats(prefs)).find((k) =>
     [base, base.replace(/(?:ya|ye|ta|te|da|de|tan|ten|dan|den|a|e)$/, '')].includes(
       fold(label(prefs, k)),
@@ -128,7 +190,10 @@ function cleanName(raw, prefs) {
 // Birden fazla olası tutarda kullanıcıdan açık bir değer ister.
 export function parseExpense(text, prefs, at = now(), selectedDate = at.date) {
   const source = cleanText(text)
-    .replace(/a\s*101/gi, 'A101')
+    .replace(/(^|\s)[Şş]u(?=\s|$)/gu, ' ')
+    .replace(/(?:^|\s)a[\s-]*(?:101|y[uü]z\s+bir)(?=$|\s|['’.,;!?]|[dt][ae]n?\b)/giu, ' A101')
+    .replace(/(?:^|\s)b\s*[.]\s*[İiIı]\s*[.]\s*m[.]?(?=\s|['’]|$)/giu, ' BİM')
+    .replace(/[:;](?=\s|$)/g, ' ')
     .replace(/[₺·]/g, ' ')
     .replace(/(\d)(tl|lira|kuruş)/giu, '$1 $2')
     .replace(/(\d)['’](?:lik|lık|luk|lük)(?=\s|$)/giu, '$1')
@@ -136,8 +201,8 @@ export function parseExpense(text, prefs, at = now(), selectedDate = at.date) {
     .replace(/[,!?;.](?=\s|$)/g, '')
     .replace(/\s+/g, ' ')
     .trim();
-  const words = source.split(' '),
-    tokens = words.map(fold),
+  const { words, category: specified } = extractCategory(source.split(' '), prefs);
+  const tokens = words.map(fold),
     amounts = [],
     name = [];
   let date = selectedDate;
@@ -148,11 +213,12 @@ export function parseExpense(text, prefs, at = now(), selectedDate = at.date) {
     if (
       w === 'bir' &&
       tokens[i + 1] &&
+      !['saat', 'saatlik'].includes(tokens[i + 1]) &&
       !isWord(tokens[i + 1]) &&
-      !currencies.includes(tokens[i + 1]) &&
-      (amounts.length || tokens.slice(i + 2).some((t) => isWord(t) || /^\d/.test(t)))
+      !currencies.includes(tokens[i + 1])
     )
       continue;
+    if (w === 've' && currencies.includes(tokens[i - 1])) continue;
     if (['bugun', 'dun', 'evvelsi', 'onceki', 'evvelsigun', 'bugunku'].includes(w)) {
       date = add(at.date, ['bugun', 'bugunku'].includes(w) ? 0 : w === 'dun' ? -1 : -2);
       if (tokens[i + 1] === 'gun') i++;
@@ -161,7 +227,7 @@ export function parseExpense(text, prefs, at = now(), selectedDate = at.date) {
     if (
       !w ||
       currencies.includes(w) ||
-      /^(harcadim|odedim|verdim|aldim|yaptim|tuttu|yaz|ekle|kaydet|harcama|harcamasi|icin|para|bugunku|alisveris|alisverisi|alisverisine|aldik|odemesi|tutarinda|ben|ve|biraz)$/.test(
+      /^(harcadim|odedim|verdim|aldim|yaptim|tuttu|yaz|ekle|kaydet|harcama|harcamasi|icin|para|bugunku|alisveris|alisverisi|alisverisine|aldik|odemesi|tutarinda|ben|biraz|satin|olsun|sectim|sec|yaptik|odedik|harcadik|alisverisimi|alisverisim|alisverisinde|alisverisinden|alisverisini|verildi)$/.test(
         w,
       )
     )
@@ -216,6 +282,16 @@ export function parseExpense(text, prefs, at = now(), selectedDate = at.date) {
       // Ürün miktarını başlıkta tut, para tutarı gibi toplama.
       if (
         [
+          'saat',
+          'saatlik',
+          'cift',
+          'bardak',
+          'fincan',
+          'litrelik',
+          'gunluk',
+          'gram',
+          'gr',
+          'numara',
           'adet',
           'tane',
           'kisilik',
@@ -227,7 +303,12 @@ export function parseExpense(text, prefs, at = now(), selectedDate = at.date) {
           'paket',
           'porsiyon',
           'kisiydik',
-        ].includes(tokens[i + 1])
+        ].includes(tokens[i + 1]) ||
+        (/^(?:kitap|kahve|cay|mont|bilet|kisi|ekmek|tisort|corap)$/.test(tokens[i + 1]) &&
+          (tokens.slice(i + 2).some((t) => isWord(t) || /^\d/.test(t)) ||
+            tokens
+              .slice(i + 2)
+              .some((t) => ['aldim', 'aldik', 'ictim', 'ictik', 'kaldim', 'kaldik'].includes(t))))
       ) {
         name.push(...words.slice(start, i + 1));
         continue;
@@ -266,8 +347,8 @@ export function parseExpense(text, prefs, at = now(), selectedDate = at.date) {
     prefs,
   );
   return {
-    title,
-    category: isLoan ? 'loan' : hint ? 'income' : categoryOf(title, prefs),
+    title: title || (specified && !hint && !isLoan ? label(prefs, specified) : ''),
+    category: isLoan ? 'loan' : hint ? 'income' : (specified ?? categoryOf(title, prefs)),
     cents: amounts.length === 1 ? amounts[0] : null,
     date,
     time: at.time,

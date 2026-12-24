@@ -6,6 +6,7 @@ import { scenario } from '../web/js/scenario.js';
 import { monthlyData, ring, dailyGraph } from '../web/js/monthly.js';
 import { money, sum, short } from '../web/js/domain.js';
 import { BILL_TYPES, periodName } from '../web/js/bills.js';
+import { itemDetail } from '../web/js/parse.js';
 import { icon } from '../web/js/icons.js';
 const report = monthlyData(scenario(), '2027-01-31');
 const { title, flow: f, entries, days, paid, fixed, groups, limit, types, revenue } = report;
@@ -61,7 +62,7 @@ const transactions = (items) =>
   `<div class="col">${items
     .map((e) => {
       const [name, glyph, c] = types[e.category];
-      return `<div class="row">${tile(glyph, c)}<small>${+e.date.slice(8)} Ocak</small><strong>${e.title}</strong><b>${money(e.cents)}</b></div>`;
+      return `<div class="row">${tile(itemDetail(e.title, e.category)?.glyph || glyph, c)}<small>${+e.date.slice(8)} Ocak</small><strong>${e.title}</strong><b>${money(e.cents)}</b></div>`;
     })
     .join('')}</div>`;
 const three = sheet(

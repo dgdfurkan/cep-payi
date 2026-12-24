@@ -100,6 +100,24 @@ Telegram’a bağlandıktan ve planı eşitledikten sonra uygulama kapalıyken d
 
 [Simge seçimi](docs/ekranlar/simge.png) · [Alacaklar](docs/ekranlar/alacaklar.png) · [Bildirim Planları](docs/ekranlar/planlar.png)
 
+## Otomatik Kategori ve İşlem Simgeleri
+
+Uygulama, Telegram ve Siri aynı Türkçe eşleştirme kurallarını kullanır. Önce açıkça belirttiğin kategori, sonra ürün veya hizmet, ardından mağaza adı dikkate alınır. İşlem simgeleri ayrıntıyı gösterir. Tutarlar bütçede ve raporlarda ana kategoriye bir kez eklenir.
+
+| Örnek | Kategori | Simge |
+| --- | --- | --- |
+| A101’de alışveriş | Market | Alışveriş arabası |
+| Semt pazarından sebze | Market | Pazar tezgâhı |
+| A101’den kitap | Eğitim | Kitap |
+| İSPARK otopark ücreti | Ulaşım | Otopark levhası |
+| Kışlık mont | Giyim | Mont |
+| Spor ayakkabı | Giyim | Ayakkabı |
+| Dışarıda kahve | Kahve | Fincan |
+
+“Pazar günü” ifadesi tek başına market harcaması sayılmaz. “A101’den mont aldım, kategorisi market” dediğinde belirttiğin kategori korunur. Otomatik seçim yalnızca yeni işlemlere uygulanır. Mevcut bir kaydın kategorisini değiştirmek için kayda dokun.
+
+[Yedi Örnek Harcama](docs/ekranlar/otomatik-kategori.png) · [Mağaza ve Ürün Birlikte Söylendiğinde](docs/ekranlar/ayakkabi.png)
+
 ## Siri ile Harcama Ekleme
 
 <p>
@@ -116,11 +134,11 @@ Telegram’a bağlandıktan ve planı eşitledikten sonra uygulama kapalıyken d
 | Örnek | Kaydedilen işlem |
 | --- | --- |
 | “Migros’ta iki yüz kırk beş lira elli kuruş harcadım. Kategorisi market.” | Migros · 245,50 TL · Market |
-| “Dün taksiye 175 lira verdim.” | Taksi · 175,00 TL · Kategorisiz |
+| “Dün taksiye 175 lira verdim.” | Taksi · 175,00 TL · Ulaşım |
 | “Eşime 2 bin lira verdim. Kategorisi aile desteği.” | Eşime · 2.000,00 TL · Aile Desteği, bu özel kategori varsa |
 | “350 lira harcama yaptım.” | Harcama · 350,00 TL · Kategorisiz |
 
-Kategori belirtmezsen veya söylediğin kategori bulunamazsa işlem genel bütçeye girer. **Hareketler → Kategorisiz Harcamalar** tüm dönemlerdeki bu kayıtları gösterir. İşleme dokunarak başlığını, tutarını, tarihini ve kategorisini düzenleyebilirsin. Düzeltme yeni bir harcama oluşturmaz.
+**Ayarlar → Siri Kestirmesi → Otomatik Kategori** varsayılan olarak açıktır. Kapattığında Siri yalnızca söylediğin kategoriyi kullanır. Açıkken tek seferlik bir istisna için “Kategorisiz kaydet” diyebilirsin. Anlaşılamayan harcamalar ve tanınmayan kategori adları da kategorisiz kaydedilir. **Hareketler → Kategorisiz Harcamalar** tüm dönemlerdeki bu kayıtları gösterir. İşleme dokunarak başlığını, tutarını, tarihini ve kategorisini düzenleyebilirsin. Düzeltme yeni bir harcama oluşturmaz.
 
 Kestirme internet bağlantısı gerektirir. Harcamayı doğrudan kaydeder. Tutarı anlayamazsa ekleme yapmaz. Aynı koddan on saniye içinde arka arkaya gelen aynı cümle tek işlem sayılır. Telegram’daki işlem bildirimlerini **Bildirim Planları** ekranından yönetebilirsin.
 
@@ -210,6 +228,7 @@ npx playwright-core install webkit chromium
 npm run test:mobile -- webkit
 npm run test:mobile -- chromium
 npm run test:reports
+npm run test:categories
 ```
 
 Worker testi dağıtım paketini yerel olarak derler. Gerçek SQLite kullanır ve Telegram isteklerini yerel olarak yanıtlar. Mobil testler örnek kayıtlarla üç ekran genişliğini dener, ardından yerel sunucuyu kapatıp kayıtların çevrimdışı kullanılabildiğini doğrular. Ekran görüntüleri `test-results` altında oluşur. Bu komutlar canlıya yayın yapmaz.

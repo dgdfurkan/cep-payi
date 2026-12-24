@@ -220,7 +220,7 @@ export function createOverview({ read, render, edit }) {
   function row(e) {
     const { state } = read(),
       hidden = excluded.has(e.id);
-    return `<tr class="${hidden ? 'ignored' : ''}"><td><button class="tx-name" data-act="report-edit" data-id="${e.id}">${tile(e.category)}
+    return `<tr class="${hidden ? 'ignored' : ''}"><td><button class="tx-name" data-act="report-edit" data-id="${e.id}">${tile(e.category, e.title)}
    <span><strong>${esc(e.title)}</strong><small>${esc(label(state.prefs, e.category))} · ${short(e.date)} · ${e.time}</small>${e.note ? `<small>${esc(e.note)}</small>` : ''}</span></button></td>
    <td><b>${money(e.cents)}</b></td>
    <td><button class="omit" data-act="omit" aria-pressed="${hidden}" data-id="${e.id}" aria-label="${esc(e.title)} · ${hidden ? 'Özete Dâhil Et' : 'Özet Dışında Bırak'}">${icon(hidden ? 'eyeOff' : 'eye')}</button></td></tr>`;

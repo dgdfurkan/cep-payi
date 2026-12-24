@@ -5,16 +5,17 @@ import { abortDictation, startDictation, stopDictation, listening, voiceSupporte
 import { openBill } from './billsview.js';
 import { parseBill } from './billtext.js';
 import { billText } from './bills.js';
-import { parseExpense, categoryOf } from './parse.js';
+import { parseExpense, categoryOf, itemDetail } from './parse.js';
 import { amountInput, parseMoney, cats, UID, label, PERIODS, now, money, short } from './domain.js';
 import { model, save, connection } from './store.js';
 import { fold, remaining, SPECIAL, add, loan } from './domain.js';
 import { suggestIcon, SYMBOLS, COLORS } from './symbols.js';
 import { localTime } from './repeat.js';
 
-export function tile(code) {
+export function tile(code, title) {
   const [, glyph, color] = SPECIAL[code] || cats(model().prefs)[code] || ['Genel', 'card', '#008568'];
-  return `<span class="tile" style="--c:${color}">${icon(glyph)}</span>`;
+  const symbol = itemDetail(title, code)?.glyph || glyph;
+  return `<span class="tile" data-glyph="${symbol}" style="--c:${color}">${icon(symbol)}</span>`;
 }
 export function categories(selected, all = false) {
   return Object.entries({ ...(all ? { all: ['Tümü'] } : {}), ...cats(model().prefs) })
@@ -254,6 +255,13 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
       find('[data-expand=reminder]').setAttribute('aria-expanded', 'false');
     find('.reminder').hidden = !expanded('reminder');
   }
+  function paintCategory() {
+    const parent = label(model().prefs, code);
+    const detail = itemDetail(name.value, code)?.detail;
+    const text = detail && parent !== detail ? parent + ' · ' + detail : parent;
+    find('.category-field').innerHTML =
+      tile(code, name.value) + `<span>${esc(text)}</span>${icon('chevR', 'chev')}`;
+  }
   function paint() {
     find('.type-seg').style.setProperty('--i', Object.keys(modes).indexOf(mode));
     for (const b of $$('[data-kind]', sh.body)) b.setAttribute('aria-pressed', b.dataset.kind === mode);
@@ -270,8 +278,7 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
     }[mode];
     name.setAttribute('aria-label', name.placeholder);
     find('.category-field').hidden = mode !== 'expense';
-    find('.category-field').innerHTML =
-      tile(code) + `<span>${esc(label(model().prefs, code))}</span>${icon('chevR', 'chev')}`;
+    paintCategory();
     find('.sources').hidden = mode !== 'income';
     find('.memo').hidden = !expanded('note');
     find('.reminder').hidden = !expanded('reminder');
@@ -314,13 +321,9 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
       paint();
     });
   name.oninput = () => {
-    if (!manual && mode === 'expense') {
-      const next = categoryOf(name.value, model().prefs);
-      if (next !== code) {
-        code = next;
-        paint();
-      }
-    }
+    if (mode !== 'expense') return;
+    if (!manual) code = categoryOf(name.value, model().prefs);
+    paintCategory();
   };
   price.oninput = () => {
     if (mode === 'loan') collections();
@@ -378,9 +381,12 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
     }
     if (oldMode !== mode || oldCode !== code) paint();
     else if (mode === 'loan') collections();
+    else if (mode === 'expense') paintCategory();
     if (!listening())
       feedback.textContent = result.cents
-        ? 'Bilgileri kontrol edip kaydet.'
+        ? mode === 'expense' && code === 'uncategorized'
+          ? 'İstersen kaydetmeden önce bir kategori seçebilirsin.'
+          : 'Bilgileri kontrol edip kaydet.'
         : 'Tek bir tutar söyle veya tutarı aşağıya yaz.';
   }
   date.oninput = () => {

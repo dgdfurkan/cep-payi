@@ -63,7 +63,10 @@ export async function linkedPhone(b, options, url, folder) {
   const code = 'cp_' + 'z'.repeat(48);
   const token = 'b'.repeat(48);
   const at = { date: '2027-01-05', time: '17:00' };
-  state = apply(state, operation('add', spokenExpense('Dün Migros 178,50 TL', state.prefs, at)));
+  state = apply(
+    state,
+    operation('add', spokenExpense('Dün Migros 178,50 TL kategorisiz kaydet', state.prefs, at)),
+  );
   const original = state.entries[0];
   await p.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', {
@@ -119,6 +122,10 @@ export async function linkedPhone(b, options, url, folder) {
     await p.waitForSelector('[data-act=test]');
     await tap('[data-act=siri]');
     await shot('siri');
+    await tap('[data-siri=auto]');
+    assert.equal(state.prefs.siriAuto, false);
+    await tap('[data-siri=auto]');
+    assert.equal(state.prefs.siriAuto, true);
     await tap('[data-siri=issue]');
     await tap('[data-siri=copy]');
     assert.equal(await p.evaluate(() => window.testCopied), code);

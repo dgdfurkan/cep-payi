@@ -144,7 +144,7 @@ function list(entries) {
   return `<div class="tasks">${entries
     .map(
       (e) => `<div class="movement" data-row="${e.id}">
- <button class="task" data-act="edit" data-id="${e.id}">${tile(e.category)}
+ <button class="task" data-act="edit" data-id="${e.id}">${tile(e.category, e.title)}
  <span class="detail"><strong>${esc(e.title)}</strong><small>${esc(label(model().prefs, e.category))} · ${period === 'day' ? e.time : short(e.date)}${loan(e) ? ' · ' + (remaining(e) ? 'Kalan ' + money(remaining(e)) : 'Tahsil Edildi') : ''}</small>
  ${e.note ? `<small class="memo-line">${esc(e.note)}</small>` : ''}${e.reminder ? `<small class="memo-line">${icon('bell')} ${short(e.reminder.date)} · ${e.reminder.time}</small>` : ''}</span>
  <b class="money ${income(e) ? 'positive' : loan(e) ? 'credit' : ''}">${income(e) ? '+' : ''}${money(e.cents)}</b></button>
@@ -337,7 +337,7 @@ function settings() {
  <div class="section-h">Veriler ve Kurulum</div><div class="group">
  ${row({ ic: 'share', label: 'Kayıtları Dışa Aktar', act: 'export', value: 'JSON' })}
  ${row({ ic: 'mobile', label: 'Ana Ekrana Ekleme', act: 'install' })}
- </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.6.0</div>`;
+ </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.7.0</div>`;
 }
 function render() {
   const c = connection();

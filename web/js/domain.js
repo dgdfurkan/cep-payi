@@ -11,7 +11,7 @@ export const CATEGORIES = {
   fatura: ['Faturalar', 'bolt', '#db8c00', '💡'],
   abonelik: ['Abonelikler', 'sub', '#8059cb', '🎧'],
   saglik: ['Sağlık', 'heart', '#ce4864', '🩺'],
-  giyim: ['Giyim', 'gift', '#c04788', '🛍️'],
+  giyim: ['Giyim', 'shirt', '#c04788', '🛍️'],
   eglence: ['Eğlence', 'film', '#684fc1', '🎬'],
   egitim: ['Eğitim', 'book', '#3b66b6', '📚'],
   uncategorized: ['Kategorisiz', 'untagged', '#637488', ''],
@@ -31,6 +31,7 @@ export const initial = () => ({
     custom: {},
     schedules: [],
     receipt: true,
+    siriAuto: true,
   },
 });
 export const cats = (p) => ({ ...CATEGORIES, ...p.custom });
@@ -204,6 +205,7 @@ export function cleanPrefs(raw, rev) {
     custom: {},
     schedules: [],
     receipt: raw.receipt !== false,
+    siriAuto: raw.siriAuto !== false,
   };
   const taken = new Set([
     // Eski sürümde 'Kategorisiz' adıyla oluşturulan özel kayıtlar düzenlenebilsin.

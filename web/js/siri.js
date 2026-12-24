@@ -1,6 +1,6 @@
 import { sheet, toast, esc, copyText, confirmDanger, haptic, $ } from './ui.js';
 import { icon } from './icons.js';
-import { connection, siriCode } from './store.js';
+import { connection, siriCode, model, save } from './store.js';
 
 export function showSiri(openLink) {
   const base = document.querySelector('meta[name="cep-api"]')?.content || location.origin;
@@ -27,7 +27,8 @@ export function showSiri(openLink) {
  <p>“Siri, Harcama Ekle” de. Siri dinlemeye başlayınca harcamanı söyle.</p></div></div>
  <div class="siri-demo"><strong>“Migros’ta 245 lira 50 kuruş harcadım. Kategorisi market.”</strong>
  <div>${icon('cart')}Migros · 245,50 TL<span>Market</span></div></div>
- <p>Kategori söylemezsen kayıt Kategorisiz Harcamalar listesine eklenir. İşleme dokunarak bilgileri daha sonra düzenleyebilirsin.</p>
+ <button class="field" data-siri="auto" role="switch" aria-checked="${model().prefs.siriAuto !== false}">${icon('tag')}<span>Otomatik Kategori</span><i class="switch"></i></button>
+ <p>${model().prefs.siriAuto !== false ? 'Ürün, hizmet veya mağaza adından kategori seçilir. “Kategorisiz kaydet” diyerek seçimi sonraya bırakabilirsin.' : 'Yalnızca söylediğin kategori kullanılır. Kategori belirtmezsen seçimi daha sonra yapabilirsin.'} İşleme dokunarak kategoriyi her zaman değiştirebilirsin.</p>
  ${
    !c.paired
      ? `<div class="siri-step"><strong>Önce Cihazını Bağla</strong>
@@ -57,6 +58,19 @@ export function showSiri(openLink) {
     if (!b || sh.busy) return;
     const action = b.dataset.siri;
     haptic();
+    if (action === 'auto') {
+      sh.busy = true;
+      try {
+        const p = model().prefs;
+        await save('prefs', { ...p, siriAuto: p.siriAuto === false });
+        if (!sh.closed) paint();
+      } catch (err) {
+        toast(err.message);
+      } finally {
+        sh.busy = false;
+      }
+      return;
+    }
     if (action === 'link') {
       sh.close();
       openLink();

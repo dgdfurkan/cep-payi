@@ -262,19 +262,19 @@ try {
   assert.equal((await api('sync')).state.entries.length, countBefore);
   const spent = "Dün Migros'ta iki yüz elli beş lira altmış kuruş harcadım.";
   const replies = await Promise.all([siriCall(code, spent), siriCall(code, spent)]);
-  assert.ok(replies.some((s) => s.includes('Kategorisiz')));
+  assert.ok(replies.some((s) => s.includes('Market')));
   assert.ok(replies.some((s) => s.includes('İkinci kez eklenmedi')));
   const item = (await api('sync')).state.entries[0];
-  assert.equal(item.category, 'uncategorized');
+  assert.equal(item.category, 'market');
   assert.equal(item.title, 'Migros');
   assert.equal(item.cents, 25560);
   const alert = await expectMessage((m) => m.text?.includes('Migros · 255,60 TL'));
   assert.match(alert.text, /Günlük/);
   assert.equal(sent.filter((m) => m.text?.includes('Migros · 255,60 TL')).length, 1);
   const changed = await api('sync', {
-    op: operation('edit', { ...item, category: 'market', title: 'Migros Jet' }),
+    op: operation('edit', { ...item, category: 'yemek', title: 'Migros Jet' }),
   });
-  assert.equal(changed.state.entries[0].category, 'market');
+  assert.equal(changed.state.entries[0].category, 'yemek');
   assert.equal(changed.state.entries.length, countBefore + 1);
   const renewed = (await api('siri/issue')).code;
   await siriCall(code, spent, 401);

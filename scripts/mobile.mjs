@@ -109,7 +109,11 @@ const entry = async (text) => {
 try {
   await p.goto('http://127.0.0.1:' + port + base, { waitUntil: 'networkidle' });
   await p.waitForSelector('.empty-hero');
-  if (process.argv.includes('--reports')) {
+  if (process.argv.includes('--categories')) {
+    const { testCategories } = await import('./category-phone.mjs');
+    await testCategories({ p, act, wait, fill, shot, tap });
+    assert.deepEqual(errors, []);
+  } else if (process.argv.includes('--reports')) {
     const { testReports } = await import('./report-phone.mjs');
     await testReports({ p, act, shot, tap, wait, choose, entry });
     assert.deepEqual(errors, []);

@@ -1,3 +1,4 @@
+import { classify } from './classify.js';
 // Simge önerileri kategori oluşturmaz. Kişi dilerse başka bir simge ve renk seçebilir.
 export const COLORS = [
   '#007e76',
@@ -11,6 +12,13 @@ export const COLORS = [
   '#637586',
 ];
 export const SYMBOLS = {
+  shirt: ['Giyim', '', /\b(giyim|kiyafet|gomlek|tisort)/, 4],
+  coat: ['Dış Giyim', '', /\b(mont|kaban|palto)\b/, 4],
+  shoe: ['Ayakkabı', '', /\b(ayakkabi|terlik|cizme)/, 4],
+  stall: ['Semt Pazarı', '', /\bpazar(i|dan|da)?\b/, 0],
+  parking: ['Otopark', '', /\b(otopark|ispark)/, 2],
+  fuel: ['Akaryakıt', '', /\b(akaryakit|benzin|mazot|yakit)/, 2],
+  bus: ['Toplu Taşıma', '', /\b(toplu tasima|otobus|metro|dolmus)/, 2],
   users: ['Aile', '👥', /\b(aile|esim|anne|baba|kardes|cocuk|akraba|harclik)/, 2],
   charity: ['Yardımlaşma', '🤲', /\b(zekat|sadaka|fitre|bagis|yardim|hayir|infak|kurban|dernek)/, 1],
   mosque: ['İbadet', '🕌', /\b(ibadet|cami|dini|umre|hac\b)/, 0],
@@ -36,5 +44,19 @@ export const SYMBOLS = {
   pill: ['Sağlık', '💊', /\b(saglik|eczane|doktor|ilac)/, 5],
   card: ['Kart', '💳', /\b(kart|banka|nakit|birikim)/, 0],
 };
-export const suggestIcon = (normalized) =>
-  Object.keys(SYMBOLS).find((key) => SYMBOLS[key][2].test(normalized)) || 'card';
+export function suggestIcon(normalized) {
+  const hit = classify(normalized);
+  const glyph =
+    hit?.glyph ||
+    {
+      kahve: 'coffee',
+      market: 'cart',
+      ulasim: 'car',
+      egitim: 'book',
+      giyim: 'shirt',
+      yemek: 'food',
+      ev: 'home',
+    }[hit?.category];
+  if (Object.hasOwn(SYMBOLS, glyph)) return glyph;
+  return Object.keys(SYMBOLS).find((key) => SYMBOLS[key][2].test(normalized)) || 'card';
+}

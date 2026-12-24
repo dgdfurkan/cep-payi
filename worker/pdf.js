@@ -1,6 +1,7 @@
 import { PDFDocument, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { raster } from './raster.js';
+import { itemDetail } from '../web/js/parse.js';
 import { icon } from '../web/js/icons.js';
 import { money, short, span, balance, PERIODS, SPECIAL } from '../web/js/domain.js';
 import { BILL_TYPES, periodName } from '../web/js/bills.js';
@@ -215,7 +216,7 @@ export async function reportPdf(r, wasm, ttf) {
       title: e.title,
       amount: money(e.cents),
       hint: date(e.date) + (e.time ? ' · ' + e.time : '') + (name ? ' · ' + name : ''),
-      glyph: glyph || other?.[1] || 'income',
+      glyph: itemDetail(e.title, e.category)?.glyph || glyph || other?.[1] || 'income',
       color: color || other?.[2] || green,
     };
   };

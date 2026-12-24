@@ -1,4 +1,5 @@
 import { range, span, money, short, add, balance, SPECIAL, PERIODS } from './domain.js';
+import { itemDetail } from './parse.js';
 import { statement } from './statement.js';
 import { picker, fieldName } from './controls.js';
 import { BILL_TYPES, periodName } from './bills.js';
@@ -69,7 +70,13 @@ export const billRows = (r) =>
     .join('');
 const entryRow = (r, e) => {
   const [name, glyph, color] = SPECIAL[e.category] || r.types[e.category];
-  return item(glyph, color, e.title, short(e.date) + ' · ' + name, money(e.cents));
+  return item(
+    itemDetail(e.title, e.category)?.glyph || glyph,
+    color,
+    e.title,
+    short(e.date) + ' · ' + name,
+    money(e.cents),
+  );
 };
 function content(r, demo, period, selectors) {
   const { title, flow: f, entries, groups, fixed, paid, limit } = r,

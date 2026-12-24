@@ -17,7 +17,7 @@ const p = cleanPrefs(
 );
 const parse = (text) => spokenExpense(text, p, at);
 
-test('Siri yalnızca açıkça belirtilen kategoriyi kullanır', () => {
+test('Siri ürünü ve mağazayı tanır, kullanıcının söylediği kategoriye öncelik verir', () => {
   for (const [text, title, cents, category] of [
     [
       'Migros’ta iki yüz kırk beş lira elli kuruş harcadım. Kategorisi market.',
@@ -25,21 +25,21 @@ test('Siri yalnızca açıkça belirtilen kategoriyi kullanır', () => {
       24550,
       'market',
     ],
-    ['Migros’ta iki yüz kırk beş lira elli kuruş harcadım.', 'Migros', 24550, 'uncategorized'],
+    ['Migros’ta iki yüz kırk beş lira elli kuruş harcadım.', 'Migros', 24550, 'market'],
     ['Migros’ta 250 TL harcadım, kategorisi yemek.', 'Migros', 25000, 'yemek'],
     ['Kategori ulaşım. Taksiye 225 TL ödedim.', 'Taksi', 22500, 'ulasim'],
     ['MİGROS 1.000,05 lira market kategorisine ekle', 'Migros', 100005, 'market'],
-    ['A 101’den 2 bin 350 TL harcama yaptım.', 'A101', 235000, 'uncategorized'],
+    ['A 101’den 2 bin 350 TL harcama yaptım.', 'A101', 235000, 'market'],
     ['500 TL’lik bir alışveriş yaptım.', 'Harcama', 50000, 'uncategorized'],
     ['Harcama ekle, 250 lira harcadım.', 'Harcama', 25000, 'uncategorized'],
-    ['Kira için 12 bin beş yüz lira ödedim', 'Kira', 1250000, 'uncategorized'],
+    ['Kira için 12 bin beş yüz lira ödedim', 'Kira', 1250000, 'ev'],
     ['Eşime 1.500 lira verdim. Kategorisi aile desteği olsun.', 'Eşime', 150000, id],
     ['150 lira harcama yaptım kategori market', 'Market', 15000, 'market'],
     ['Öğle yemeği için 400 TL ödedim, kategorisi de yemek olsun', 'Öğle yemeği', 40000, 'yemek'],
-    ['Kahveye 85 buçuk lira verdim', 'Kahve', 8550, 'uncategorized'],
-    ['Kahve 50 kuruş', 'Kahve', 50, 'uncategorized'],
+    ['Kahveye 85 buçuk lira verdim', 'Kahve', 8550, 'kahve'],
+    ['Kahve 50 kuruş', 'Kahve', 50, 'kahve'],
     ['Starbucks 120 lira, kategori olarak kahve seç', 'Starbucks', 12000, 'kahve'],
-    ['BİM 1 lira', 'BİM', 100, 'uncategorized'],
+    ['BİM 1 lira', 'BİM', 100, 'market'],
   ])
     assert.deepEqual(parse(text), { ...at, title, category, cents }, text);
 });
@@ -69,7 +69,7 @@ test('Dün, önceki gün ve saat ifadeleri', () => {
     date: '2027-01-04',
     time: '18:45',
     cents: 15370,
-    category: 'uncategorized',
+    category: 'market',
   });
   assert.equal(parse('Önceki gün 14:10 çay 40 TL').date, '2027-01-03');
   assert.equal(parse('Çay 14.10 TL').cents, 1410);
@@ -97,7 +97,10 @@ test('Tutar yoksa, belirsizse, işlem harcama değilse kayıt oluşmaz', () => {
   }
 });
 test('Kategorisiz kayıt genel limite girer, düzenleme aynı kaydı günceller', () => {
-  let state = apply({ ...initial(), prefs: p }, operation('add', parse('Migros 90 lira')));
+  let state = apply(
+    { ...initial(), prefs: p },
+    operation('add', parse('Migros 90 lira kategorisiz kaydet')),
+  );
   assert.equal(sum(select(state, at.date, 'day')), 9000);
   assert.equal(sum(select(state, at.date, 'day', 'market')), 0);
   assert.equal(available(state, at.date, 'uncategorized')[0].left, 41000);
