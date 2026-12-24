@@ -124,7 +124,9 @@ export const span = ({ from, to }) =>
     : short(from, from.slice(0, 4) !== to.slice(0, 4)) + ' ile ' + short(to, true) + ' arası';
 export const sum = (entries) => entries.reduce((total, e) => total + e.cents, 0);
 export function select(state, date, period = 'month', category = 'all') {
-  const { from, to } = range(state.prefs, date, period);
+  return selectBetween(state, range(state.prefs, date, period), category);
+}
+export function selectBetween(state, { from, to }, category = 'all') {
   return state.entries
     .filter(
       (e) =>
@@ -149,8 +151,9 @@ export function available(state, date, category = 'all') {
 export const balance = (left) =>
   left < 0 ? money(-left) + ' aşıldı' : left === 0 ? 'Limit doldu' : money(left) + ' kaldı';
 export function cashflow(state, date, period) {
-  const { from, to } = range(state.prefs, date, period);
-  const all = select(state, date, period, 'ledger');
+  return flowBetween(state, range(state.prefs, date, period));
+}
+export function flowBetween(state, { from, to }, all = selectBetween(state, { from, to }, 'ledger')) {
   const received = sum(all.filter(income)),
     spent = sum(all.filter(expense)),
     lent = sum(all.filter(loan));
@@ -249,13 +252,39 @@ export function cleanPrefs(raw, rev) {
   for (const rule of rules) {
     const { id, enabled, mode, start, time, period, scope, format } = rule;
     check(validId(id) && !p.schedules.some((r) => r.id === id) && typeof enabled === 'boolean');
-    check(['days', 'interval'].includes(mode));
+    check(['days', 'interval', 'once', 'monthly'].includes(mode));
     check(
       validDate(start) && typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time),
       'Başlangıç tarihini ve saati kontrol et.',
     );
-    check(['day', 'week', 'month', 'payday'].includes(period));
-    check(['brief', 'table', 'chart', 'both'].includes(format));
+    check(
+      [
+        'day',
+        'week',
+        'previousWeek',
+        'month',
+        'previousMonth',
+        'payday',
+        'last7',
+        'last30',
+        'custom',
+      ].includes(period),
+    );
+    check(['brief', 'table', 'chart', 'both', 'pdf'].includes(format));
+    const extra = {};
+    if (period === 'custom') {
+      const { from, to } = rule;
+      check(
+        validDate(from) && validDate(to) && from <= to,
+        'Başlangıç tarihi bitiş tarihinden sonra olamaz.',
+      );
+      check(mode !== 'once' || start >= to, 'Gönderim tarihi, raporun bitiş tarihinden önce olamaz.');
+      Object.assign(extra, { from, to });
+    }
+    if (mode === 'monthly') {
+      check(rule.monthEnd == null || typeof rule.monthEnd === 'boolean');
+      extra.monthEnd = !!rule.monthEnd;
+    }
     check(scope === 'all' || Object.hasOwn(cats(p), scope), 'Bir kategori seç.');
     const days = mode === 'days' && Array.isArray(rule.days) ? [...new Set(rule.days)].sort() : [];
     const step = mode === 'interval' ? rule.step : 1;
@@ -269,7 +298,7 @@ export function cleanPrefs(raw, rev) {
         Number.isInteger(step) && step >= 1 && step <= 365,
         'Tekrar aralığı 1 ile 365 gün arasında olmalı.',
       );
-    p.schedules.push({ id, enabled, mode, start, time, period, scope, format, days, step });
+    p.schedules.push({ id, enabled, mode, start, time, period, scope, format, days, step, ...extra });
   }
   return p;
 }

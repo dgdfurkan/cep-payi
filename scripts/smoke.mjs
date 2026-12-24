@@ -41,14 +41,18 @@ const createWorker = (configured) =>
         assert.equal(url.origin, 'https://api.telegram.org');
         const method = url.pathname.split('/').pop();
         let body;
-        if (method === 'sendPhoto' && req.headers.get('content-type').includes('multipart')) {
+        if (
+          ['sendPhoto', 'sendDocument'].includes(method) &&
+          req.headers.get('content-type').includes('multipart')
+        ) {
           const form = await req.formData();
-          const photo = form.get('photo');
+          const photo = form.get('photo') || form.get('document');
           body = {
             chat_id: form.get('chat_id'),
             caption: form.get('caption'),
             reply_markup: JSON.parse(form.get('reply_markup') || 'null'),
             mime: photo.type,
+            name: photo.name,
             png: Buffer.from(await photo.arrayBuffer()),
           };
         } else body = await req.json();
@@ -191,6 +195,21 @@ try {
   console.log(
     'Kategori tablosu ile PNG fotoğrafı hazırlandı. Görsel boyutu ' + photo.png.length + ' bayt.',
   );
+  const pdfRequest = message('/rapor 04.01.2027 05.01.2027', 890);
+  pdfRequest.message.date = Date.parse('2027-01-06T00:00:00Z') / 1000;
+  await post(hook, pdfRequest, secret);
+  await post(hook, pdfRequest, secret);
+  const pdf = await expectMessage((m) => m.method === 'sendDocument');
+  assert.equal(pdf.chat_id, '42');
+  assert.equal(pdf.mime, 'application/pdf');
+  assert.equal(pdf.name, 'Cep-Payi-2027-01-04_2027-01-05.pdf');
+  assert.match(pdf.caption, /1\.001,75 TL/);
+  assert.equal(pdf.png.subarray(0, 5).toString(), '%PDF-');
+  assert.ok(pdf.png.length > 12000);
+  assert.equal(sent.filter((m) => m.method === 'sendDocument').length, 1);
+  assert.ok(sent.some((m) => m.commands?.some((x) => x.command === 'rapor')));
+  assert.equal((await api('sync')).state.entries.length, 2);
+  console.log('Ayrıntılı rapor tek PDF olarak iletildi. Dosya boyutu ' + pdf.png.length + ' bayt.');
   const loan = operation('add', {
     title: 'Deniz',
     category: 'loan',
@@ -323,6 +342,38 @@ try {
   await expectMessage((m) => m.method === 'deleteMessage' && m.message_id === mid);
   assert.equal(sent.filter((m) => m.mime === 'image/jpeg').length, 1);
   console.log('Fotoğraflı fatura, zamanlama, erteleme, tek harcama ve sohbet temizliği doğrulandı.');
+
+  if (process.argv.includes('--alarm')) {
+    // Yerel Durable Object alarmını gerçekten bekle. Tarayıcı veya Telegram isteği tetiklemesin.
+    const due = Math.ceil((Date.now() + 5000) / 60000) * 60000;
+    const { date, time } = now(due);
+    const day = new Date(date + 'T12:00Z').getUTCDay() || 7;
+    const base = { start: date, time, format: 'pdf', scope: 'all', enabled: true };
+    const schedules = [
+      { ...base, id: UID(), mode: 'days', days: [day], period: 'week' },
+      { ...base, id: UID(), mode: 'monthly', period: 'previousMonth' },
+      { ...base, id: UID(), mode: 'once', period: 'custom', from: date, to: date },
+    ];
+    const mark = sent.length;
+    const planned = await api('sync', { op: operation('prefs', { ...result.state.prefs, schedules }) });
+    assert.equal(planned.status.nextEvent, due);
+    console.log('Yerel alarm bekleniyor. Planlanan saat ' + time);
+    await pause(Math.max(0, due - Date.now() - 500));
+    const docs = () => sent.slice(mark).filter((m) => m.method === 'sendDocument');
+    assert.equal(docs().length, 0);
+    for (let i = 0; i < 100 && docs().length < 3; i++) await pause(100);
+    assert.equal(docs().length, 3);
+    for (const title of ['Haftalık', 'Aylık', 'Dönem'])
+      assert.equal(docs().filter((m) => m.caption.includes(title + ' Rapor')).length, 1);
+    assert.ok(docs().every((m) => m.chat_id === '42' && m.png.subarray(0, 5).toString() === '%PDF-'));
+    await pause(700);
+    const status = (await api('sync')).status;
+    assert.ok(status.nextEvent > due);
+    assert.equal(status.pending, 0);
+    assert.deepEqual(status.failed, []);
+    assert.equal(docs().length, 3);
+    console.log('Yerel alarm üç bağımsız planı aynı dakikada, birer kez ve uygulama açılmadan iletti.');
+  }
   await api('unlink');
   await siriCall(finalCode, spent, 401);
   await api('sync', {}, 401);

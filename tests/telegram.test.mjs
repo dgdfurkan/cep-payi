@@ -408,3 +408,199 @@ test('Geçersiz planlar atomik olarak reddedilir', (t) => {
   }
   assert.equal(b.nextEvent(), null);
 });
+
+import { reportWindow, latestDue } from '../web/js/repeat.js';
+import { scenario } from '../web/js/scenario.js';
+import { scheduledReport } from '../worker/reports.js';
+import { detailedRequest } from '../worker/report-command.js';
+
+test('Tek gönderim İstanbul saatinde yalnızca bir kere yapılır, geciken alarm tarihi kaydırmaz', (t) => {
+  const db = book(t);
+  const once = rule({
+    mode: 'once',
+    start: '2090-01-16',
+    time: '00:01',
+    period: 'custom',
+    from: '2090-01-01',
+    to: '2090-01-15',
+    format: 'pdf',
+  });
+  const due = when(once.start, once.time);
+  assert.equal(nextRun(once, due - 1), due);
+  assert.equal(nextRun(once, due), null);
+  assert.equal(nextRun(once, due + 1000), null);
+  db.commit(operation('prefs', { ...initial().prefs, receipt: false, schedules: [once] }));
+  for (const date of ['2089-12-31', '2090-01-01', '2090-01-15', '2090-01-16']) {
+    db.commit(operation('add', { ...data, date, time: '23:59' }));
+  }
+  db.tick(due - 1);
+  assert.equal(jobs(db).length, 0);
+  db.tick(due + 86400000);
+  db.tick(due + 86400000);
+  assert.equal(db.nextEvent(), null);
+  assert.equal(jobs(db).length, 1);
+  assert.equal(jobs(db)[0].pdf.flow.spent, 49100);
+  assert.deepEqual(jobs(db)[0].pdf.scope, { from: once.from, to: once.to });
+  db.commit(operation('prefs', { ...db.read().prefs, receipt: true }));
+  assert.equal(db.nextEvent(), null);
+  assert.equal(jobs(db).length, 1);
+});
+test('Her ay ilk tarihe bağlıdır. Kısa ay, artık yıl ve ay sonu seçimi günü kalıcı değiştirmez', () => {
+  const r = rule({ mode: 'monthly', start: '2027-01-30' });
+  assert.equal(nextRun(r, when('2027-01-30')), when('2027-02-28'));
+  assert.equal(nextRun(r, when('2027-02-28')), when('2027-03-30'));
+  assert.equal(nextRun(r, when('2028-02-01')), when('2028-02-29'));
+  const end = { ...r, monthEnd: true };
+  assert.equal(nextRun(end, when('2027-01-28')), when('2027-01-31'));
+  assert.equal(nextRun(end, when('2027-04-30')), when('2027-05-31'));
+  assert.equal(nextRun(end, when('2027-12-31')), when('2028-01-31'));
+  assert.equal(nextRun({ ...r, enabled: false }, when('2027-02-01')), null);
+  assert.equal(latestDue(end, when('2027-01-31'), when('2028-03-30')), when('2028-02-29'));
+  const sun = rule({ days: [7] });
+  assert.equal(latestDue(sun, when('2027-01-03'), when('2027-01-19')), when('2027-01-17'));
+});
+test('Aynı anda pazar, aylık ve tek seferlik PDF birbirinden bağımsızdır, iptal kuyruğu da günceller', async (t) => {
+  const b = book(t),
+    start = '2090-01-01';
+  const base = { start, format: 'pdf', time: '09:00' };
+  const weekly = rule({ ...base, days: [7] });
+  const month = rule({ ...base, mode: 'monthly', period: 'previousMonth' });
+  const one = rule({ ...base, mode: 'once', period: 'last7' });
+  const list = [weekly, month, one];
+  b.commit(operation('prefs', { ...initial().prefs, schedules: list }));
+  const at = when(start, '09:00');
+  assert.equal(new Date(at).getUTCDay(), 0);
+  b.tick(at);
+  b.tick(at);
+  assert.equal(jobs(b).length, 3);
+  const m = jobs(b).find((j) => j.event === 'rule:' + month.id);
+  assert.deepEqual(m.pdf.scope, { from: '2089-12-01', to: '2089-12-31' });
+  assert.equal(b.nextEvent(), when('2090-01-08', '09:00'));
+  b.commit(
+    operation('prefs', { ...b.read().prefs, schedules: [one, month, { ...weekly, enabled: false }] }),
+  );
+  assert.equal(jobs(b).length, 2);
+  assert.equal(b.nextEvent(), when('2090-02-01', '09:00'));
+  let n = 0;
+  await b.drain(async (msg) => {
+    assert.ok(msg.pdf);
+    n++;
+    if (n === 1) throw Object.assign(Error(), { code: 429, retryAfter: 5 });
+    return { message_id: 9 };
+  }, at);
+  assert.equal(b.next(), at + 5000);
+  await b.drain(async () => {
+    n++;
+    return { message_id: 10 };
+  }, at + 5000);
+  assert.equal(n, 3);
+  assert.equal(jobs(b).length, 0);
+});
+test('Tamamlanmış dönem, hareketli pencere, maaş ve sabit aralık ayrı hesaplanır', () => {
+  const p = { ...initial().prefs, month: 'payday', start: '2020-01-01' };
+  const bounds = (period, date = '2027-01-04') => reportWindow(p, { period }, date);
+  assert.deepEqual(bounds('previousWeek'), { from: '2026-12-28', to: '2027-01-03', unit: 'week' });
+  assert.deepEqual(bounds('previousMonth'), { from: '2026-12-01', to: '2026-12-31', unit: 'month' });
+  assert.deepEqual(bounds('week'), { from: '2027-01-04', to: '2027-01-04', unit: 'week' });
+  assert.deepEqual(bounds('last7'), { from: '2026-12-29', to: '2027-01-04', unit: null });
+  assert.deepEqual(bounds('last30'), { from: '2026-12-06', to: '2027-01-04', unit: null });
+  assert.deepEqual(bounds('payday'), { from: '2026-12-05', to: '2027-01-04', unit: 'month' });
+  assert.deepEqual(bounds('month'), { from: '2027-01-01', to: '2027-01-04', unit: 'month' });
+  const custom = rule({ period: 'custom', from: '2027-01-05', to: '2027-01-15', days: [7] });
+  assert.equal(nextRun(custom, when('2027-01-01')), when('2027-01-17'));
+  assert.deepEqual(reportWindow(p, custom, '2027-05-22'), {
+    from: custom.from,
+    to: custom.to,
+    unit: null,
+  });
+});
+test('Geçersiz özel aralık ve eksik ayarlar kaydı bozmaz', (t) => {
+  const b = book(t);
+  const base = rule({
+    period: 'custom',
+    mode: 'once',
+    start: '2090-01-06',
+    from: '2090-01-02',
+    to: '2090-01-06',
+  });
+  for (const invalid of [
+    { from: undefined },
+    { to: '2090-01-01' },
+    { from: '2090-02-30' },
+    { start: '2090-01-05' },
+    { mode: 'monthly', monthEnd: 1 },
+    { mode: 'foo' },
+    { format: 'file' },
+  ])
+    assert.throws(() =>
+      b.commit(operation('prefs', { ...initial().prefs, schedules: [{ ...base, ...invalid }] })),
+    );
+  assert.equal(b.nextEvent(), null);
+});
+test('Haftalık ve özel PDF yalnızca ilgili gelir, kategori ve ödemeleri taşır', () => {
+  const s = scenario(),
+    at = { date: '2027-02-01', time: '08:00' };
+  const request = (period, scope = 'all', extra = {}) =>
+    scheduledReport(s, { format: 'pdf', period, scope, ...extra }, at)[0].pdf;
+  const month = request('previousMonth');
+  assert.equal(month.flow.spent, 4669184);
+  assert.equal(month.fixed, 2271834);
+  assert.equal(month.flow.received, 7100000);
+  assert.equal(month.paid.length, 11);
+  assert.equal(month.paid.filter((p) => !p.tracked).length, 1);
+  assert.equal(month.ledger.filter((e) => e.billed).length, 10);
+  assert.equal(month.groups.length, 11);
+  assert.ok(!JSON.stringify(month).includes('photo'));
+  const window = { from: '2027-01-04', to: '2027-01-10' };
+  const week = request('custom', 'all', window);
+  assert.equal(week.flow.spent, 2357540);
+  assert.equal(week.days.length, 7);
+  assert.equal(week.fixed, 1883865);
+  assert.equal(week.limit, null);
+  const market = request('custom', 'market', window);
+  assert.equal(market.paid.length, 0);
+  assert.equal(market.flow.received, 0);
+  assert.equal(market.ledger.length, 3);
+  assert.ok(market.ledger.every((e) => e.category === 'market'));
+  const day = scheduledReport(
+    s,
+    { period: 'day', scope: 'all', format: 'pdf' },
+    { date: '2027-01-05', time: '14:29' },
+  )[0].pdf;
+  assert.equal(day.flow.received, 0);
+  assert.equal(day.paid.length, 0);
+  assert.equal(day.fixed, 0);
+  const rows = scheduledReport(s, { ...window, period: 'custom', scope: 'all', format: 'both' }, at);
+  assert.equal(rows[1].chart.total, week.flow.spent);
+  assert.match(rows[0].text, /4 Ocak ile 10 Ocak 2027/);
+  assert.doesNotMatch(rows[0].text, /01\.01/);
+});
+test('Telegram’da komut, düğme ve Türkçe istekler çalışır. Geçersiz tarih harcama taslağı oluşturmaz', (t) => {
+  const s = scenario(),
+    stamp = { date: '2027-02-01', time: '08:00' };
+  for (const q of [
+    '/rapor 04.01.2027 10.01.2027',
+    '/rapor 2027-01-04 2027-01-10',
+    '4-10 Ocak 2027 raporu',
+    '/rapor 4 Ocak 2027 ile 10 Ocak 2027',
+    '/rapor 4.1.2027-10.1.2027',
+  ]) {
+    assert.equal(detailedRequest(s, q, stamp).pdf.flow.spent, 2357540, q);
+  }
+  assert.equal(detailedRequest(s, 'Aylık rapor', stamp).pdf.heading, 'Aylık Rapor');
+  assert.equal(detailedRequest(s, 'Geçen ayın raporu', stamp)?.pdf?.flow?.spent, 4669184);
+  assert.equal(detailedRequest(s, 'Haftalık raporu gönder', stamp).pdf.heading, 'Haftalık Rapor');
+  assert.equal(detailedRequest(s, 'Market bu hafta tablo', stamp), null);
+  const b = book(t);
+  b.receive(update(981, '/rapor'));
+  const [week] = jobs(b).at(-1).reply_markup.inline_keyboard[0];
+  b.receive(press(982, week.callback_data));
+  b.receive(press(982, week.callback_data));
+  assert.equal(jobs(b).filter((m) => m.pdf).length, 1);
+  b.receive(update(983, '/rapor 31.02.2027 01.01.2027'));
+  assert.match(jobs(b).at(-1).text, /Tarih aralığını/);
+  b.receive(update(984, '/rapor 01.01.2090 02.01.2090'));
+  assert.match(jobs(b).at(-1).text, /Bitiş tarihi/);
+  assert.equal(b.read().entries.length, 0);
+  assert.equal(b.get('draft'), null);
+});

@@ -23,7 +23,7 @@ export async function tg(env, method, body) {
   }
   return data.result;
 }
-export async function deliver(env, msg, render) {
+export async function deliver(env, msg, render, document) {
   const common = { chat_id: env.TELEGRAM_USER_ID, parse_mode: 'HTML' };
   if (msg.erase) {
     const ref = { chat_id: common.chat_id, message_id: msg.erase };
@@ -72,6 +72,18 @@ export async function deliver(env, msg, render) {
     } catch (e) {
       if (e.code === 403 || e.code === 429 || e.uncertain) throw e;
     }
+  }
+  if (msg.pdf) {
+    const bytes = await document(msg.pdf);
+    const { from, to } = msg.pdf.scope;
+    const form = new FormData();
+    for (const [k, v] of Object.entries({ ...common, caption: msg.caption })) form.append(k, v);
+    form.append(
+      'document',
+      new Blob([bytes], { type: 'application/pdf' }),
+      'Cep-Payi-' + from + '_' + to + '.pdf',
+    );
+    return tg(env, 'sendDocument', form);
   }
   if (msg.chart) {
     const png = await render(msg.chart);

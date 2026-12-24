@@ -3,7 +3,7 @@ import {
   available,
   balance,
   money,
-  select,
+  selectBetween,
   range,
   span,
   series,
@@ -13,6 +13,7 @@ import {
   loan,
   SPECIAL,
 } from '../web/js/domain.js';
+import { statement } from '../web/js/statement.js';
 import { snapshot } from '../web/js/repeat.js';
 
 export const escape = (value) =>
@@ -93,11 +94,11 @@ export function draftView(state, e) {
 function compact(k) {
   return money(k).replace(/,00 TL$/, ' TL');
 }
-export function report(state, q, through) {
-  const entries = select(state, q.date, q.period, q.category);
+export function report(state, q) {
+  const dates = q.window || range(state.prefs, q.date, q.period);
+  const entries = selectBetween(state, dates, q.category);
   const title = q.category === 'all' ? 'Tüm Harcamalar' : label(state.prefs, q.category);
-  const dates = range(state.prefs, q.date, q.period);
-  const period = span(through ? { from: dates.from, to: through } : dates);
+  const period = span(dates);
   const total = sum(entries);
   const header =
     '<b>' + escape(title) + ' · ' + money(total) + '</b>\n' + period + ' · ' + entries.length + ' işlem';
@@ -150,14 +151,87 @@ export function report(state, q, through) {
       });
     }
   }
-  if (q.format !== 'table') out.push({ chart: { title, period, data, total }, caption: header });
+  if (q.format !== 'table') {
+    for (let offset = 0; offset < data.length; offset += 42) {
+      const part = data.slice(offset, offset + 42);
+      const page =
+        data.length > 42 ? ' · ' + (1 + offset / 42) + ' / ' + Math.ceil(data.length / 42) : '';
+      out.push({ chart: { title, period: period + page, data: part, total }, caption: header + page });
+    }
+  }
   return out;
 }
 export function scheduledReport(state, rule, stamp) {
   const { summary: lines, scoped, query, spent } = snapshot(state, rule, stamp);
   const text = '<b>' + escape(lines[0]) + '</b>\n' + lines.slice(1).map(escape).join('\n');
+  if (rule.format === 'pdf') {
+    const r = statement(scoped, query.window, query.period, query.category, stamp);
+    // Yalnızca belgede yer alan alanları sakla. Yeniden deneme aynı anlık görüntüyü kullanır.
+    const billed = new Set(r.paid.map((p) => p.entry).filter(Boolean));
+    const pdf = {
+      heading:
+        { day: 'Günlük Rapor', week: 'Haftalık Rapor', month: 'Aylık Rapor' }[r.unit] || 'Dönem Raporu',
+      scope: r.scope,
+      unit: r.unit,
+      category: r.category,
+      categoryName: r.categoryName,
+      flow: r.flow,
+      limit: r.limit,
+      fixed: r.fixed,
+      step: r.step,
+      until: r.scope.to === stamp.date ? stamp.time : null,
+      groups: r.groups.map(({ key, name, glyph, color, cents, limit, rows }) => ({
+        key,
+        name,
+        glyph,
+        color,
+        cents,
+        limit,
+        count: rows.length,
+      })),
+      days: r.days.map(({ date, end, cents, bills }) => ({ date, end, cents, bills })),
+      paid: r.paid.map(({ paidOn, key, cents, tracked, b }) => ({
+        paidOn,
+        key,
+        cents,
+        tracked,
+        title: b.title,
+        type: b.type,
+      })),
+      ledger: r.ledger.map(({ id, title, category, cents, date, time }) => ({
+        title,
+        category,
+        cents,
+        date,
+        time,
+        billed: billed.has(id),
+      })),
+      repaid:
+        r.category === 'all'
+          ? scoped.entries
+              .filter(loan)
+              .flatMap((e) =>
+                (e.payments || [])
+                  .filter((p) => p.date >= r.scope.from && p.date <= r.scope.to)
+                  .map(({ date, cents }) => ({ title: e.title, date, cents })),
+              )
+          : [],
+    };
+    const caption =
+      '<b>' +
+      pdf.heading +
+      ' · ' +
+      escape(r.categoryName) +
+      '</b>\n' +
+      lines.slice(1, 3).map(escape).join('\n') +
+      (r.category === 'all'
+        ? '\nGelir · ' + money(r.flow.received) + '\nDönem Farkı · ' + money(r.flow.net)
+        : '') +
+      (r.limit ? '\n' + balance(r.limit - r.flow.spent) : '');
+    return [{ pdf, caption }];
+  }
   if (rule.format === 'brief' || !spent) return [{ text }];
-  const messages = report(scoped, query, stamp.date);
+  const messages = report(scoped, query);
   if (messages[0].chart) messages[0].caption = text;
   else messages[0].text = text + '\n' + messages[0].text.slice(messages[0].text.indexOf('<pre>'));
   return messages;

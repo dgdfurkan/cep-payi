@@ -22,6 +22,14 @@ const glyphs = {
   all: 'widget',
   days: 'cal',
   interval: 'repeat',
+  monthly: 'cal',
+  once: 'clock',
+  previousWeek: 'calendarRange',
+  previousMonth: 'cal',
+  last7: 'calendarRange',
+  last30: 'calendarRange',
+  custom: 'sliders',
+  pdf: 'report',
   category: 'tag',
   merchant: 'shop',
   time: 'clock',
@@ -242,12 +250,12 @@ function chooseTime(button) {
         .forEach((v, i) => (fields[i].value = v));
   };
 }
-document.addEventListener('keydown', (e) => {
+globalThis.document?.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !topSheet()?.el.classList.contains('choice-sheet')) return;
   e.preventDefault();
   topSheet().close();
 });
-document.addEventListener(
+globalThis.document?.addEventListener(
   'click',
   (e) => {
     const b = e.target.closest('button[data-menu],button[data-picker]');

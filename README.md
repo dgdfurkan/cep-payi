@@ -36,9 +36,15 @@ Görsellerde örnek kayıtlar kullanıldı. Uygulama boş başlar. [Harcama tasl
 
 Gün Payı’ndaki eski kayıtlar korunur. İki uygulamada da aynı faturanın hatırlatması açıksa iki bottan da mesaj gelebilir.
 
-## Aylık Rapor
+## Ayrıntılı Raporlar
 
-**Özet → Aylık Rapor** ile seçili ayın veya maaş döneminin tamamını incele. Kategori satırlarına dokunarak harcamaları, günlük grafikteki bir sütuna dokunarak o günün işlemlerini görebilirsin.
+**Özet** ekranında **Aylık Rapor** veya **Haftalık Rapor** düğmesine dokun. Açılan ekranda haftayı, ayı ya da **Tarih Aralığı** seçeneğiyle iki tarih arasını incele. Kategori satırlarına veya grafikteki bir sütuna dokunarak ilgili işlemleri görebilirsin. Aylık görünüm uygulamadaki takvim ayı veya maaş dönemi tercihini izler.
+
+Telegram’da `/rapor` yazıp bir dönem seçebilir, istersen iki tarih belirtebilirsin. Ayrıntılı PDF’de harcamalar, gelirler, kategori dağılımı, fatura ödemeleri ve işlem dökümü yer alır. Kategori seçilirse yalnızca o kategorinin harcamaları gösterilir. Rapor sunucuda hazırlanır.
+
+[Haftalık PDF Örneği](output/pdf/Cep-Payi-04-10-Ocak-2027.pdf) · [Özel Tarih Aralığı Örneği](output/pdf/Cep-Payi-10-25-Ocak-2027.pdf)
+
+Telegram için hazırlanan iki örneği kurmaca kayıtlarla yeniden üretmek için `npm run example:reports` komutunu çalıştırabilirsin.
 
 [Örnek Ayı Aç](https://dgdfurkan.github.io/cep-payi/#ornek-ay) · [Üç Sayfalık Örnek Rapor](output/pdf/Cep-Payi-Ocak-2027.pdf)
 
@@ -79,7 +85,18 @@ Ortadaki artı düğmesinden işlem türünü seç. Her kayda özel bir not ve i
 
 **Bütçe** veya **Ayarlar** bölümünden **Bildirim Planları** ekranını aç. Birbirinden bağımsız planlar oluşturabilir, duraklatabilir, düzenleyebilir veya silebilirsin. Örneğin çarşamba ve pazar akşamları haftalık genel limitini, üç günde bir de ay başından beri markete ne kadar harcadığını görebilirsin.
 
-Her planın kendi başlangıç tarihi, İstanbul saati, tekrarı, kategorisi ve görünümü vardır. Gün, hafta, takvim ayı veya maaş dönemini seçebilirsin. Raporlar yalnızca belirtilen saate kadar sunucuya ulaşan işlemleri içerir. İşlem sonrası bildirimleri kapatsan da planların çalışır. Telegram bağlantısı kurulana kadar otomatik bildirim gelmez.
+**Plan Ekle** ile en fazla 64 bağımsız plan kaydedebilirsin. **Hesap Dönemi** raporun hangi günleri kapsadığını, **Tekrar** ise ne zaman gönderileceğini belirler. **İçerik** bölümünde **Ayrıntılı Rapor (PDF)**, kısa özet, tablo ve grafik seçenekleri bulunur.
+
+| İstediğin Rapor | Hesap Dönemi | Tekrar ve Saat |
+| --- | --- | --- |
+| Pazar akşamına kadar yapılan harcamalar | Hafta Başından Beri | Haftanın Günleri, Paz, 20.00 |
+| Pazartesi sabahı tamamlanan hafta | Geçen Hafta | Haftanın Günleri, Pzt, 09.00 |
+| Her ayın ilk günü tamamlanan takvim ayı | Geçen Ay | Her Ay, ilk tarih ayın 1’i, 09.00 |
+| 1 ile 15 Ocak arasındaki işlemler | Özel Tarih Aralığı | Bir Kez, 16 Ocak, 09.00 |
+
+Saatler İstanbul saatidir. Hafta pazartesi başlar. **Ayın Son Günü** seçeneği kısa ayları da gözetir. Başlangıç günü 30 ise şubatta son gün, martta yeniden 30’u kullanılır. **Son 7 Gün** ve **Son 30 Gün** gönderim gününü içerir. Özel aralığın iki sınırı da dâhildir ve tekrarlandığında tarihler değişmez.
+
+Telegram’a bağlandıktan ve planı eşitledikten sonra uygulama kapalıyken de rapor alabilirsin. Rapor gönderim saatine kadar eşitlenen kayıtları kapsar. Gün bitmeden istersen o saatin ardından yapılan işlemler rapora girmez. İşlem sonrası bildirimleri kapatsan da planların çalışır.
 
 [Simge seçimi](docs/ekranlar/simge.png) · [Alacaklar](docs/ekranlar/alacaklar.png) · [Bildirim Planları](docs/ekranlar/planlar.png)
 
@@ -126,6 +143,11 @@ Bir harcama kesinleşince bot, işlemi ve o kayıt için geçerli limitleri öze
 | --- | --- |
 | `/limit hafta`, `/limit ay`, `/limit maas` | Dönemin harcaması, limiti ve kalanı |
 | `/alacaklar` | Açık alacaklar ve toplamları |
+| `/rapor` | Ayrıntılı PDF için dönem seçimi |
+| `/rapor hafta`, `/rapor geçen hafta` | Hafta başından bu yana veya geçen haftanın tamamı |
+| `/rapor ay`, `/rapor geçen ay`, `/rapor maaş` | Takvim ayı, tamamlanan ay veya son maaş gününden itibaren |
+| `/rapor 01.01.2027 15.01.2027` | İki tarih arasındaki ayrıntılı rapor |
+| `/rapor market geçen ay` | Yalnızca market harcamaları |
 | `/gelirler` | Aylık gelir raporu |
 | `Gelir ek iş 3.000 TL` | Gelir taslağı |
 | `Alacak Deniz 2.000 TL` | Alacak taslağı |
@@ -183,9 +205,11 @@ Kendi Cloudflare hesabında yeni dağıtım yapacaksan önce `npx wrangler login
 npm run check
 npm test
 npm run test:worker
+node scripts/smoke.mjs --alarm
 npx playwright-core install webkit chromium
 npm run test:mobile -- webkit
 npm run test:mobile -- chromium
+npm run test:reports
 ```
 
 Worker testi dağıtım paketini yerel olarak derler. Gerçek SQLite kullanır ve Telegram isteklerini yerel olarak yanıtlar. Mobil testler örnek kayıtlarla üç ekran genişliğini dener, ardından yerel sunucuyu kapatıp kayıtların çevrimdışı kullanılabildiğini doğrular. Ekran görüntüleri `test-results` altında oluşur. Bu komutlar canlıya yayın yapmaz.

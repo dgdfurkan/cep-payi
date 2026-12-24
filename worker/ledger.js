@@ -14,12 +14,13 @@ import {
   loan,
   fold,
 } from '../web/js/domain.js';
-import { localTime, nextRun } from '../web/js/repeat.js';
+import { detailedRequest } from './report-command.js';
+import { localTime, nextRun, latestDue } from '../web/js/repeat.js';
 import { parseExpense, parseReport } from '../web/js/parse.js';
 import { buttons, draftView, escape, report, summary, scheduledReport } from './reports.js';
 
 export const help =
-  'İşlemi yaz veya sesli mesaj gönder.\n\nDün Migros’ta 245 lira harcadım.\nGelir ek iş 3.000 TL\nAlacak Deniz 1.500 TL\n\nBir kategoriyi görmek için adını yaz. Dönemi ve görünümü de ekleyebilirsin.\n\nMarket\nMarket bu hafta tablo\nBu ay yemek grafiği\n/limit hafta\n/gelirler\n/odenecek\nElektrik faturası her ayın 10’u ile 15’i arası\n/alacaklar\n/ozet\n/kategoriler';
+  'İşlemi yaz veya sesli mesaj gönder.\n\nDün Migros’ta 245 lira harcadım.\nGelir ek iş 3.000 TL\nAlacak Deniz 1.500 TL\n\nBir kategoriyi görmek için adını yaz. Dönemi ve görünümü de ekleyebilirsin.\n\nMarket\nMarket bu hafta tablo\nBu ay yemek grafiği\n/rapor hafta\n/rapor geçen ay\n/rapor 01.01.2027 15.01.2027\n/limit hafta\n/gelirler\n/odenecek\nElektrik faturası her ayın 10’u ile 15’i arası\n/alacaklar\n/ozet\n/kategoriler';
 
 export class Ledger {
   constructor(sql, transaction) {
@@ -106,9 +107,8 @@ export class Ledger {
           const r = state.prefs.schedules?.find((r) => r.id === key && r.enabled);
           if (!r) continue;
           const next = nextRun(r, ts);
-          this.run('INSERT INTO events VALUES (?,?)', id, next);
-          // Uzun kesintiden sonra eski raporları art arda gönderme.
-          const stamp = now(nextRun(r, when) <= ts ? ts : when);
+          if (next != null) this.run('INSERT INTO events VALUES (?,?)', id, next);
+          const stamp = now(latestDue(r, when, ts));
           for (const msg of scheduledReport(state, r, stamp)) this.enqueue({ ...msg, event: id }, ts);
         } else if (type === 'cleanup') {
           this.bots.collect(ts);
@@ -204,6 +204,7 @@ export class Ledger {
         if (/^b(d|e|z|b|add|no):/.test(cb.data)) return this.bots.button(cb);
         const [action, id, value] = String(cb.data || '').split(':');
         const mid = cb.message.message_id;
+        if (action === 'pdf') return this.enqueue(detailedRequest(state, '/rapor ' + (id || ''), now()));
         if (action === 'undo' || action === 'remove') {
           const old = state.entries.find((e) => e.id === id);
           if (!old || old.rev !== value) return reply('Kayıt değişti veya daha önce geri alındı.');
@@ -275,6 +276,8 @@ export class Ledger {
           ] || 'week';
         return this.enqueue(scheduledReport(state, { scope: 'all', period, format: 'brief' }, stamp)[0]);
       }
+      const detailed = detailedRequest(state, text, stamp);
+      if (detailed) return this.enqueue(detailed);
       if (this.bots.receive(m, text, state, active ? draft : null)) return;
       const q = parseReport(text, p, stamp);
       if (q) {
@@ -341,6 +344,12 @@ export class Ledger {
         }
         if (!billJob && msg.edit && e.code === 400) {
           delete msg.edit;
+          this.run('UPDATE jobs SET data=? WHERE id=?', JSON.stringify(msg), job.id);
+        } else if (msg.pdf && (e.code === 400 || e.code === 413)) {
+          msg = {
+            event: msg.event,
+            text: msg.caption + '\nPDF gönderilemedi. Raporu yeniden istemek için /rapor yazabilirsin.',
+          };
           this.run('UPDATE jobs SET data=? WHERE id=?', JSON.stringify(msg), job.id);
         } else if (msg.chart && e.code === 400) {
           msg = { text: msg.caption + '\nGrafik hazırlanamadı. Tablo için /tablo yazabilirsin.' };

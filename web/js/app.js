@@ -292,7 +292,7 @@ function budget() {
   );
 }
 function overview() {
-  return top() + monthlyLink() + detail.body();
+  return top() + monthlyLink(period) + detail.body();
 }
 function settings() {
   const p = model().prefs,
@@ -337,7 +337,7 @@ function settings() {
  <div class="section-h">Veriler ve Kurulum</div><div class="group">
  ${row({ ic: 'share', label: 'Kayıtları Dışa Aktar', act: 'export', value: 'JSON' })}
  ${row({ ic: 'mobile', label: 'Ana Ekrana Ekleme', act: 'install' })}
- </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.5.0</div>`;
+ </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.6.0</div>`;
 }
 function render() {
   const c = connection();
@@ -581,7 +581,7 @@ async function action(el) {
     case 'bills':
       return openBillList();
     case 'monthly':
-      return monthlyReport(model(), selected, id === 'demo');
+      return monthlyReport(model(), selected, id === 'demo', period);
     case 'plans':
       return plans();
     case 'add':

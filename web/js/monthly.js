@@ -1,19 +1,6 @@
-import {
-  expense,
-  income,
-  cashflow,
-  select,
-  sum,
-  cats,
-  range,
-  span,
-  money,
-  short,
-  monthAt,
-  add,
-  balance,
-  SPECIAL,
-} from './domain.js';
+import { range, span, money, short, add, balance, SPECIAL, PERIODS } from './domain.js';
+import { statement } from './statement.js';
+import { picker, fieldName } from './controls.js';
 import { BILL_TYPES, periodName } from './bills.js';
 import { icon } from './icons.js';
 import { esc, sheet, haptic } from './ui.js';
@@ -30,55 +17,11 @@ const item = (glyph, color, name, hint, amount) =>
   `<div class="mr-item">${symbol(glyph, color)}<div><b>${esc(name)}</b><small>${esc(hint)}</small></div><strong>${esc(amount)}</strong></div>`;
 
 export function monthlyData(state, day) {
-  const prefs = state.prefs,
-    ledger = select(state, day, 'month', 'ledger'),
-    scope = range(prefs, day, 'month'),
-    flow = cashflow(state, day, 'month'),
-    entries = ledger.filter(expense),
-    revenue = ledger.filter(income);
-  const groups = Object.entries(cats(prefs))
-    .map(([key, [name, glyph, color]]) => {
-      const rows = entries.filter((e) => e.category === key);
-      return { key, name, glyph, color, rows, cents: sum(rows), limit: prefs.limits[key]?.month };
-    })
-    .filter((g) => g.rows.length)
-    .sort((a, b) => b.cents - a.cents);
-  const paid = (state.bills || [])
-    .flatMap((b) =>
-      Object.entries(b.periods)
-        .filter(([, p]) => p.status === 'done' && p.paidOn >= scope.from && p.paidOn <= scope.to)
-        .map(([key, p]) => ({ ...p, key, b })),
-    )
-    .sort((a, b) => a.paidOn.localeCompare(b.paidOn));
-  const billed = new Set(paid.map((p) => p.entry).filter(Boolean));
-  const fixed = sum(entries.filter((e) => billed.has(e.id)));
-  const days = [];
-  for (let d = scope.from; d <= scope.to; d = add(d, 1)) {
-    const rows = entries.filter((e) => e.date === d);
-    days.push({ date: d, rows, cents: sum(rows), bills: sum(rows.filter((e) => billed.has(e.id))) });
-  }
-  const title =
-    scope.from.endsWith('-01') && scope.to === add(monthAt(scope.from, 1), -1)
-      ? periodName(scope.from) + ' ' + scope.from.slice(0, 4)
-      : span(scope);
-  return {
-    scope,
-    day,
-    title,
-    flow,
-    entries,
-    revenue,
-    ledger,
-    groups,
-    days,
-    paid,
-    fixed,
-    limit: prefs.limits.all?.month,
-    types: cats(prefs),
-  };
+  return { ...statement(state, range(state.prefs, day, 'month'), 'month'), day };
 }
-export const monthlyLink = () =>
-  `<div class="mr-link"><button data-act="monthly">${icon('report')}Aylık Rapor</button><button data-act="monthly" data-id="demo">${icon('plotcolumn')}Örnek Ay</button></div>`;
+const intervalTitle = (d) => (d.date === d.end ? short(d.date) : span({ from: d.date, to: d.end }));
+export const monthlyLink = (period) =>
+  `<div class="mr-link"><button data-act="monthly">${icon('report')}${period === 'week' ? 'Haftalık Rapor' : 'Aylık Rapor'}</button><button data-act="monthly" data-id="demo">${icon('plotcolumn')}Örnek Ay</button></div>`;
 
 export function ring(r) {
   let offset = 0;
@@ -101,8 +44,8 @@ export function dailyGraph(r) {
       (
         d,
         i,
-      ) => `<button data-daily="${i}" aria-label="${short(d.date)} · ${money(d.cents)}" title="${short(d.date)} · ${money(d.cents)}">
-   <span><i style="height:${(100 * (d.cents - d.bills)) / max}%"></i><b style="height:${(100 * d.bills) / max}%"></b></span><small>${i % 5 === 0 ? +d.date.slice(-2) : ''}</small></button>`,
+      ) => `<button data-daily="${i}" aria-label="${intervalTitle(d)} · ${money(d.cents)}" title="${intervalTitle(d)} · ${money(d.cents)}">
+   <span><i style="height:${(100 * (d.cents - d.bills)) / max}%"></i><b style="height:${(100 * d.bills) / max}%"></b></span><small>${r.days.length <= 7 || i % (r.step > 1 ? 8 : 5) === 0 ? (r.step > 1 ? d.date.slice(8) + '.' + d.date.slice(5, 7) : +d.date.slice(-2)) : ''}</small></button>`,
     )
     .join('')}</div>
  <div class="mr-key"><span>Fatura Ödemeleri</span><span>Diğer Harcamalar</span></div>`;
@@ -128,16 +71,17 @@ const entryRow = (r, e) => {
   const [name, glyph, color] = SPECIAL[e.category] || r.types[e.category];
   return item(glyph, color, e.title, short(e.date) + ' · ' + name, money(e.cents));
 };
-function content(r, demo) {
+function content(r, demo, period, selectors) {
   const { title, flow: f, entries, groups, fixed, paid, limit } = r,
     top = groups[0],
     peak = r.days.reduce((a, b) => (a.cents >= b.cents ? a : b));
   return `<div class="form mr">
  ${demo ? '<div class="mr-demo">' + icon('shield') + 'Örnek veriler hesabına kaydedilmez.</div>' : ''}
- <div class="mr-month">${!demo ? '<button data-shift="-1" aria-label="Önceki Ay">' + icon('chevL') + '</button>' : ''}<strong>${title}</strong>${!demo ? '<button data-shift="1" aria-label="Sonraki Ay">' + icon('chevR') + '</button>' : ''}</div>
+ ${selectors}
+ ${period === 'custom' ? '' : `<div class="mr-month">${!demo ? '<button data-shift="-1" aria-label="Önceki Dönem">' + icon('chevL') + '</button>' : ''}<strong>${title}</strong>${!demo ? '<button data-shift="1" aria-label="Sonraki Dönem">' + icon('chevR') + '</button>' : ''}</div>`}
  <section class="mr-hero"><div>Toplam Harcama</div><strong>${money(f.spent)}</strong><div class="mr-flow"><div>Toplam Gelir<b>${money(f.received)}</b></div><div>Dönem Farkı<b>${money(f.net)}</b></div></div>
  ${f.lent || f.repaid ? `<p>Verilen borç ${money(f.lent)} · Tahsilat ${money(f.repaid)}</p>` : ''}
- ${limit ? `<div class="mr-meter"><i style="width:${Math.min(100, (100 * f.spent) / limit)}%"></i></div><div class="mr-cap">Aylık Limit · ${money(limit)}<br>${balance(limit - f.spent)}</div>` : ''}</section>
+ ${limit ? `<div class="mr-meter"><i style="width:${Math.min(100, (100 * f.spent) / limit)}%"></i></div><div class="mr-cap">${PERIODS[r.unit]} Limit · ${money(limit)}<br>${balance(limit - f.spent)}</div>` : ''}</section>
  ${
    !top
      ? '<section class="mr-panel"><h3>Henüz Harcama Yok</h3><p>Bu dönem için harcama kaydı bulunmuyor.</p></section>'
@@ -150,12 +94,12 @@ function content(r, demo) {
        g,
        i,
      ) => `<details class="mr-details"><summary>${symbol(g.glyph, g.color)}<div><b>${esc(g.name)}</b><small>${g.rows.length} işlem · ${pct(g.cents, f.spent)}</small></div><strong>${money(g.cents)}</strong>${icon('chevD')}</summary>
- ${g.limit ? `<p>Aylık Limit · ${money(g.limit)}<br>${balance(g.limit - g.cents)}</p>` : ''}
+ ${g.limit ? `<p>${PERIODS[r.unit]} Limit · ${money(g.limit)}<br>${balance(g.limit - g.cents)}</p>` : ''}
  ${g.rows.map((e) => `<div class="mr-detail"><span>${esc(e.title)}<small>${short(e.date)}</small></span><b>${money(e.cents)}</b></div>`).join('')}</details>`,
    )
    .join('')}</section>
- <section class="mr-panel"><h3>Günlük Harcamalar</h3>${dailyGraph(r)}
- <div class="mr-detail-day" aria-live="polite"><p>En yüksek harcama ${short(peak.date)} günü gerçekleşti. O gün toplam ${money(peak.cents)} harcadın.</p></div></section>`
+ <section class="mr-panel"><h3>${r.step === 1 ? 'Günlük Harcamalar' : 'Dönem İçindeki Harcamalar'}</h3>${r.step > 1 ? '<p>Her sütun en fazla ' + r.step + ' günlük harcamayı gösterir.</p>' : ''}${dailyGraph(r)}
+ <div class="mr-detail-day" aria-live="polite"><p>En yüksek harcama · ${intervalTitle(peak)} · ${money(peak.cents)}</p></div></section>`
  }
  ${
    paid.length
@@ -168,22 +112,65 @@ function content(r, demo) {
  <div class="group"><button class="bill-speak" data-mode>${icon(demo ? 'wallet' : 'report')}${demo ? 'Kendi Raporumu Göster' : 'Örnek Ayı İncele'}${icon('chevR')}</button></div>
  </div>`;
 }
-export function monthlyReport(s, selected, demo = false) {
-  const sh = sheet({ title: demo ? 'Örnek Aylık Rapor' : 'Aylık Rapor', body: '', left: 'Kapat' });
-  let data;
+
+export function monthlyReport(s, selected, demo = false, initialPeriod = 'month') {
+  const sh = sheet({ title: 'Rapor', body: '', left: 'Kapat' });
+  const periods = { week: 'Haftalık', month: 'Aylık', custom: 'Tarih Aralığı' };
+  let data,
+    period = initialPeriod === 'week' ? 'week' : 'month';
+  let custom = range(s.prefs, selected, period);
+  let sample;
   const paint = () => {
-    data = demo ? monthlyData(scenario(), '2027-01-31') : monthlyData(s, selected);
-    sh.body.innerHTML = content(data, demo);
+    const active = demo ? 'month' : period;
+    const title = demo
+      ? 'Örnek Aylık Rapor'
+      : active === 'custom'
+        ? 'Tarih Aralığı Raporu'
+        : periods[active] + ' Rapor';
+    sh.el.querySelector('h2').textContent = title;
+    const selectors = demo
+      ? ''
+      : `<div class="seg report-period" style="--n:3;--i:${Object.keys(periods).indexOf(period)}">${Object.entries(
+          periods,
+        )
+          .map(
+            ([id, text]) =>
+              `<button data-window="${id}" aria-pressed="${period === id}">${text}</button>`,
+          )
+          .join('')}</div>
+    ${
+      period === 'custom'
+        ? `<div class="fields">
+    <label class="field" data-from>${fieldName('cal', 'Başlangıç')}${picker(custom.from)}</label>
+    <label class="field" data-to>${fieldName('cal', 'Bitiş')}${picker(custom.to)}</label></div>`
+        : ''
+    }`;
+    const scope = period === 'custom' ? custom : range(s.prefs, selected, period);
+    data = demo
+      ? monthlyData((sample ??= scenario()), '2027-01-31')
+      : statement(s, scope, period === 'custom' ? null : period);
+    sh.body.innerHTML = content(data, demo, active, selectors);
     sh.body.scrollTop = 0;
   };
   paint();
+  sh.body.onchange = (e) => {
+    if (!e.target.matches('[data-picker=date]')) return;
+    const key = e.target.closest('[data-from]') ? 'from' : 'to';
+    custom[key] = e.target.value;
+    if (custom.from > custom.to) custom = { from: e.target.value, to: e.target.value };
+    paint();
+  };
   sh.body.onclick = (e) => {
     const b = e.target.closest('button');
     if (!b) return;
     haptic();
     if (b.hasAttribute('data-mode')) {
       demo = !demo;
-      sh.el.querySelector('h2').textContent = demo ? 'Örnek Aylık Rapor' : 'Aylık Rapor';
+      return paint();
+    }
+    if (b.dataset.window) {
+      if (b.dataset.window === 'custom' && period !== 'custom') custom = { ...data.scope };
+      period = b.dataset.window;
       return paint();
     }
     if (b.dataset.shift) {
@@ -195,7 +182,7 @@ export function monthlyReport(s, selected, demo = false) {
       const d = data.days[+b.dataset.daily];
       sh.body.querySelectorAll('[data-daily]').forEach((x) => x.setAttribute('aria-pressed', x === b));
       sh.body.querySelector('.mr-detail-day').innerHTML =
-        `<p>${short(d.date)} · ${money(d.cents)}</p>` + d.rows.map((e) => entryRow(data, e)).join('');
+        `<p>${intervalTitle(d)} · ${money(d.cents)}</p>` + d.rows.map((e) => entryRow(data, e)).join('');
     }
   };
 }

@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import wasm from '@resvg/resvg-wasm/index_bg.wasm';
 import font from '../web/fonts/font-700.ttf';
+import { reportPdf } from './pdf.js';
 import { pngChart } from './raster.js';
 import { deliver, privateUpdate, tg, transcribe } from './telegram.js';
 import { Ledger, help } from './ledger.js';
@@ -51,7 +52,7 @@ async function route(req, env) {
   const url = new URL(req.url);
   const path = url.pathname;
   if (path === '/health')
-    return json({ service: 'cep-payi', version: '0.5.0', telegram: ready(env), voice: !!env.AI });
+    return json({ service: 'cep-payi', version: '0.6.0', telegram: ready(env), voice: !!env.AI });
   if (!path.startsWith('/api/') && path !== '/telegram/webhook') return env.ASSETS.fetch(req);
   if (req.method !== 'POST') return json({ error: 'Bu istek desteklenmiyor.' }, 405);
   const quick = path === '/api/quick';
@@ -94,12 +95,13 @@ export class Account extends DurableObject {
     this.db = new Ledger(ctx.storage.sql, (fn) => ctx.storage.transactionSync(fn));
   }
   async commands() {
-    if (this.db.get('menuVersion') === 2) return;
+    if (this.db.get('menuVersion') === 3) return;
     if (!this.commandTask)
       this.commandTask = (async () => {
         await tg(this.env, 'setMyCommands', {
           commands: [
             { command: 'odenecek', description: 'Bekleyen faturalar ve son ödeme günleri' },
+            { command: 'rapor', description: 'Haftalık, aylık veya iki tarih arasında ayrıntılı PDF' },
             { command: 'ozet', description: 'Bu ayın özeti' },
             { command: 'limit', description: 'Hafta başından beri harcama ve kalan limit' },
             { command: 'gelirler', description: 'Bu dönemdeki gelirler' },
@@ -111,7 +113,7 @@ export class Account extends DurableObject {
           ],
         });
 
-        this.db.put('menuVersion', 2);
+        this.db.put('menuVersion', 3);
       })().finally(() => {
         this.commandTask = null;
       });
@@ -219,7 +221,14 @@ export class Account extends DurableObject {
   }
   async sendPending() {
     this.db.tick();
-    await this.db.drain((msg) => deliver(this.env, msg, (chart) => pngChart(chart, wasm, font)));
+    await this.db.drain((msg) =>
+      deliver(
+        this.env,
+        msg,
+        (chart) => pngChart(chart, wasm, font),
+        (pdf) => reportPdf(pdf, wasm, font),
+      ),
+    );
     const next = Math.min(this.db.next() ?? Infinity, this.db.nextEvent() ?? Infinity);
     if (Number.isFinite(next)) await this.ctx.storage.setAlarm(Math.max(Date.now() + 300, next));
   }

@@ -1,12 +1,21 @@
 import { $, $$, sheet, esc, toast, confirmDanger, haptic } from './ui.js';
-import { UID, now, cats, label, cleanPrefs } from './domain.js';
+import { UID, now, cats, label, cleanPrefs, span, monthAt } from './domain.js';
 import { icon } from './icons.js';
 import { model, save, connection } from './store.js';
 import { choice, fieldName, picker } from './controls.js';
-import { DAYS, WINDOWS, OUTPUTS, repeatText, nextText, snapshot } from './repeat.js';
+import { DAYS, WINDOWS, OUTPUTS, repeatText, nextText, nextRun, snapshot } from './repeat.js';
 
 export function plans() {
   const sh = sheet({ title: 'Bildirim Planları', left: 'Kapat', body: '', full: true });
+  function planRow(r, p) {
+    const expired = r.mode === 'once' && !nextRun({ ...r, enabled: true });
+    const title = r.period === 'custom' ? span(r) : WINDOWS[r.period];
+    return `<div class="account-item plan-item" data-rule="${r.id}">
+   <button class="plan-open" data-edit><strong>${esc(label(p, r.scope))} · ${title}</strong>
+   <span>${repeatText(r)}</span>
+   <small>${OUTPUTS[r.format]}</small><small>${!expired && r.enabled ? 'Sıradaki Gönderim · ' : ''}${expired ? 'Gönderim zamanı geçti.' : nextText(r)}</small></button>
+   ${expired ? '<button data-edit class="pill-btn">Düzenle</button>' : `<button data-toggle class="toggle" role="switch" aria-checked="${r.enabled}" aria-label="Planı Etkinleştir"><i class="switch"></i></button>`}</div>`;
+  }
   function draw() {
     const p = model().prefs,
       c = connection(),
@@ -15,16 +24,9 @@ export function plans() {
    <div class="delivery">${icon('tg')}<span>${c.paired ? (c.pending || c.error ? 'Değişiklikler henüz sunucuya ulaşmadı.' : 'Özel Telegram sohbetin · İstanbul saati') : 'Planlarını kaydedebilirsin. Bildirim almak için Ayarlar’dan Telegram’a bağlan.'}</span></div>
    <button class="field" data-receipt role="switch" aria-checked="${p.receipt !== false}">${fieldName('bell', 'İşlem Sonrası Bildirim')}<i class="switch"></i></button>
    <div class="pay-line"><strong>Planlarım</strong><button class="pill-btn" data-create>${icon('plus')}Plan Ekle</button></div>
-   ${!rules.length ? `<p>Haftalık bütçeni her pazar, aylık harcamalarını üç günde bir alabilirsin. Her plan için farklı bir saat seçebilirsin.</p>` : ''}
-   ${rules
-     .map(
-       (r) => `<div class="account-item plan-item" data-rule="${r.id}">
-   <button class="plan-open" data-edit><strong>${esc(label(p, r.scope))} · ${WINDOWS[r.period]}</strong>
-   <span>${repeatText(r)}</span>
-   <small>${OUTPUTS[r.format]}</small><small>${r.enabled ? 'Sıradaki Gönderim · ' : ''}${nextText(r)}</small></button>
-   <button data-toggle class="toggle" role="switch" aria-checked="${r.enabled}" aria-label="Planı Etkinleştir"><i class="switch"></i></button></div>`,
-     )
-     .join('')}
+   ${!rules.length ? `<p>Her pazar bu haftanın, her ayın ilk günü de geçen ayın raporunu alabilirsin. Dilersen iki tarih seçip tek seferlik bir gönderim planlayabilirsin.</p>` : ''}
+   ${rules.map((r) => planRow(r, p)).join('')}
+   <div class="example"><span class="kicker">Telegram’dan Anında Rapor</span><span>/rapor hafta</span><span>/rapor geçen ay</span><span>/rapor 01.01.2027 15.01.2027</span></div>
    <p>Planlar birbirinden bağımsızdır. Düzenlemek veya silmek için plana dokun. Yalnızca sunucuyla eşitlenen kayıtlar rapora girer.</p>
    </div>`;
   }
@@ -62,9 +64,17 @@ function editor(existing, done) {
       time: '20:00',
       scope: 'all',
       period: 'week',
-      format: 'brief',
+      format: 'pdf',
     };
-  const kinds = { days: 'Haftanın Günleri', interval: 'Gün Aralığı' };
+  const kinds = {
+    once: 'Bir Kez',
+    days: 'Haftanın Günleri',
+    monthly: 'Her Ay',
+    interval: 'Gün Aralığı',
+  };
+  const today = now().date;
+  let from = r.from || monthAt(today, 0),
+    to = r.to || today;
   const scopes = {
     all: 'Genel',
     ...Object.fromEntries(Object.entries(cats(p)).map(([k, v]) => [k, v[0]])),
@@ -75,11 +85,15 @@ function editor(existing, done) {
     full: true,
     body: `<div class="form schedule-editor">
  <div class="fields">${choice('period', 'Hesap Dönemi', WINDOWS, r.period)}${choice('scope', 'Kategori', scopes, r.scope, { icons: Object.fromEntries(Object.entries(cats(p)).map(([k, v]) => [k, v[1]])) })}${choice('format', 'İçerik', OUTPUTS, r.format)}</div>
+ <div class="fields" data-dates hidden></div>
+ <p data-content></p>
  <div class="fields">${choice('mode', 'Tekrar', kinds, r.mode)}
  <div class="weekday-choices">${DAYS.map((day, i) => `<button data-weekday="${i + 1}" aria-pressed="${r.days.includes(i + 1)}">${day}</button>`).join('')}</div>
- <label class="field interval">${fieldName('calendarRange', 'Kaç günde bir?')}<input aria-label="Gün Aralığı" type="number" inputmode="numeric" min="1" max="365" value="${r.mode === 'days' ? 3 : r.step}"></label>
- <label class="field">${fieldName('cal', 'İlk Tarih')}${picker(r.start)}</label>
+ <label class="field interval">${fieldName('calendarRange', 'Kaç günde bir?')}<input aria-label="Gün Aralığı" type="number" inputmode="numeric" min="1" max="365" value="${r.mode === 'interval' ? r.step : 3}"></label>
+ <label class="field" data-first>${fieldName('cal', 'İlk Tarih')}${picker(r.start)}</label>
+ <button class="field" data-month-end role="switch" aria-checked="${!!r.monthEnd}" hidden>${fieldName('calendarRange', 'Ayın Son Günü')}<i class="switch"></i></button>
  <label class="field">${fieldName('clock', 'Gönderim Saati')}${picker(r.time, 'time')}</label></div>
+ <p data-explain hidden></p>
  <p class="plan-next" aria-live="polite"></p>
  <div class="example"></div>
  ${existing ? '<button class="delete-link" data-drop>Planı Sil</button>' : ''}
@@ -93,28 +107,79 @@ function editor(existing, done) {
       enabled: r.enabled,
       days: $$('[data-weekday][aria-pressed=true]', sh.body).map((b) => Number(b.dataset.weekday)),
       time: $('[data-picker=time]', sh.body).value,
-      start: $('[data-picker=date]', sh.body).value,
+      start: $('[data-first] button', sh.body).value,
+      monthEnd: $('[data-month-end]', sh.body).getAttribute('aria-checked') === 'true',
+      from,
+      to,
       step: Number($('[type=number]', sh.body).value),
     };
     for (const key of ['period', 'scope', 'format', 'mode']) draft[key] = field(key).value;
-    return cleanPrefs({ ...p, schedules: [draft] }, p.rev).schedules[0];
+    const clean = cleanPrefs({ ...p, schedules: [draft] }, p.rev).schedules[0];
+    if (clean.enabled && clean.mode === 'once' && !nextRun(clean))
+      throw Error('Tek seferlik gönderim için ileri bir tarih ve saat seç.');
+    return clean;
   }
   function paint() {
-    const interval = field('mode').value === 'interval';
-    $('.weekday-choices', sh.body).hidden = interval;
-    $('.interval', sh.body).hidden = !interval;
+    const mode = field('mode').value,
+      period = field('period').value,
+      pdf = field('format').value === 'pdf';
+    $('.weekday-choices', sh.body).hidden = mode !== 'days';
+    $('.interval', sh.body).hidden = mode !== 'interval';
+    $('[data-month-end]', sh.body).hidden = mode !== 'monthly';
+    $('[data-first] .field-label', sh.body).outerHTML = fieldName(
+      'cal',
+      mode === 'once' ? 'Gönderim Tarihi' : 'İlk Tarih',
+    );
+    const dates = $('[data-dates]', sh.body);
+    dates.hidden = period !== 'custom';
+    if (!dates.hidden && !dates.childElementCount)
+      dates.innerHTML = `<label class="field" data-from>${fieldName('cal', 'Rapor Başlangıcı')}${picker(from)}</label>
+    <label class="field" data-to>${fieldName('cal', 'Rapor Bitişi')}${picker(to)}</label>`;
+    if (dates.hidden) dates.replaceChildren();
+    const hint = $('[data-content]', sh.body);
+    hint.textContent = [
+      pdf
+        ? field('scope').value === 'all'
+          ? 'PDF’de gelir, harcama, fatura ve işlem ayrıntılarını grafiklerle birlikte görürsün.'
+          : 'PDF yalnızca seçtiğin kategorinin harcamalarını ve ilgili ödemeleri içerir.'
+        : '',
+      period === 'custom'
+        ? mode === 'once'
+          ? 'Her iki tarih de rapora dâhildir.'
+          : 'Her gönderimde aynı iki tarih kullanılır. Aralığın ilerlemesi için Son 7 Gün veya Son 30 Gün seç.'
+        : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+    hint.hidden = !hint.textContent;
+    const explanation = $('[data-explain]', sh.body);
+    explanation.hidden = mode !== 'monthly';
+    const end = $('[data-month-end]', sh.body).getAttribute('aria-checked') === 'true';
+    const day = Number($('[data-first] button', sh.body).value.slice(-2));
+    explanation.textContent =
+      end || day === 31
+        ? 'Her ayın son günü gönderilir.'
+        : 'Rapor her ayın ' +
+          day +
+          '. günü gönderilir.' +
+          (day > 28 ? ' Bu gün yoksa ayın son günü kullanılır.' : '');
     const next = $('.plan-next', sh.body),
       box = $('.example', sh.body);
     try {
       const rule = read();
+      const due = nextRun({ ...rule, enabled: true });
       next.textContent = rule.enabled
         ? 'Sıradaki Gönderim · ' + nextText(rule) + ' · İstanbul saati'
         : 'Bu plan duraklatıldı.';
+      if (!due) {
+        box.innerHTML = '';
+        return;
+      }
+      const info = snapshot(model(), rule, now(due));
       box.innerHTML =
-        '<span class="kicker">Şu Anki Durum</span>' +
-        snapshot(model(), rule, now())
-          .summary.map((s) => '<span>' + esc(s) + '</span>')
-          .join('');
+        '<span class="kicker">İlk Raporun Kapsamı</span>' +
+        info.summary.map((s) => '<span>' + esc(s) + '</span>').join('') +
+        '<small>Ön izleme mevcut kayıtlarına dayanır. Rapor, gönderim saatine kadar eşitlenen işlemleri kapsar.</small>';
     } catch (e) {
       next.textContent = e.message;
       box.innerHTML = '';
@@ -141,8 +206,9 @@ function editor(existing, done) {
   sh.body.onclick = async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.weekday) {
-      b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true');
+    if (b.dataset.weekday || b.hasAttribute('data-month-end')) {
+      const attr = b.dataset.weekday ? 'aria-pressed' : 'aria-checked';
+      b.setAttribute(attr, b.getAttribute(attr) !== 'true');
       haptic();
       paint();
     }
@@ -155,6 +221,10 @@ function editor(existing, done) {
   sh.body.oninput = (e) => {
     if (e.target.matches('input')) paint();
   };
-  sh.body.onchange = paint;
+  sh.body.onchange = (e) => {
+    if (e.target.closest('[data-from]')) from = e.target.value;
+    if (e.target.closest('[data-to]')) to = e.target.value;
+    paint();
+  };
   paint();
 }
