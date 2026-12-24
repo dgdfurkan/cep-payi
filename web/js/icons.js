@@ -1,5 +1,12 @@
 // Satır içi SVG ikonlar (24×24, çizgi). currentColor ile renklenir.
 const P = {
+  alert: '<path d="M12 5.5v8M12 18.2v.1"/>',
+  crop: '<path d="M7 3v12.5A1.5 1.5 0 0 0 8.5 17H21"/><path d="M3 7h12.5A1.5 1.5 0 0 1 17 8.5V21"/>',
+  rotate: '<path d="M20 11.5A8 8 0 1 1 17.7 6L20 8.3"/><path d="M20 3.5v4.8h-4.8"/>',
+  scan: '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><path d="M8.5 9h7M8.5 12h7M8.5 15h4.5"/>',
+  frame:
+    '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M4 15h16M9 4v16M15 4v16" opacity=".35"/>',
+
   tag: '<path d="M3 4.5A1.5 1.5 0 0 1 4.5 3H12l9 9-9 9-9-9Z"/><circle cx="8" cy="8" r="1.3"/>',
   untagged:
     '<path d="M12 3h1l8 8-9.5 10L3 12.5V4.8A1.8 1.8 0 0 1 4.8 3H7" stroke-dasharray="3 3"/><circle cx="8" cy="8" r="1"/>',

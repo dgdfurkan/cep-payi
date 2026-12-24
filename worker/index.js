@@ -51,7 +51,7 @@ async function route(req, env) {
   const url = new URL(req.url);
   const path = url.pathname;
   if (path === '/health')
-    return json({ service: 'cep-payi', version: '0.4.0', telegram: ready(env), voice: !!env.AI });
+    return json({ service: 'cep-payi', version: '0.5.0', telegram: ready(env), voice: !!env.AI });
   if (!path.startsWith('/api/') && path !== '/telegram/webhook') return env.ASSETS.fetch(req);
   if (req.method !== 'POST') return json({ error: 'Bu istek desteklenmiyor.' }, 405);
   const quick = path === '/api/quick';
@@ -93,6 +93,30 @@ export class Account extends DurableObject {
     super(ctx, env);
     this.db = new Ledger(ctx.storage.sql, (fn) => ctx.storage.transactionSync(fn));
   }
+  async commands() {
+    if (this.db.get('menuVersion') === 2) return;
+    if (!this.commandTask)
+      this.commandTask = (async () => {
+        await tg(this.env, 'setMyCommands', {
+          commands: [
+            { command: 'odenecek', description: 'Bekleyen faturalar ve son ödeme günleri' },
+            { command: 'ozet', description: 'Bu ayın özeti' },
+            { command: 'limit', description: 'Hafta başından beri harcama ve kalan limit' },
+            { command: 'gelirler', description: 'Bu dönemdeki gelirler' },
+            { command: 'alacaklar', description: 'Tahsil edilmeyen alacaklar' },
+            { command: 'kategoriler', description: 'Kategoriler' },
+            { command: 'tablo', description: 'Harcama tablosu' },
+            { command: 'grafik', description: 'Harcama grafiği' },
+            { command: 'yardim', description: 'Kullanım örnekleri' },
+          ],
+        });
+
+        this.db.put('menuVersion', 2);
+      })().finally(() => {
+        this.commandTask = null;
+      });
+    return this.commandTask;
+  }
   async prepare(origin) {
     if (origin !== this.env.APP_ORIGIN || !origin.startsWith('https://'))
       throw Error('Geçersiz uygulama adresi.');
@@ -110,21 +134,11 @@ export class Account extends DurableObject {
         allowed_updates: ['message', 'callback_query'],
         max_connections: 1,
       });
-      await tg(this.env, 'setMyCommands', {
-        commands: [
-          { command: 'ozet', description: 'Bu ayın özeti' },
-          { command: 'limit', description: 'Hafta başından beri harcama ve kalan limit' },
-          { command: 'gelirler', description: 'Bu dönemdeki gelirler' },
-          { command: 'alacaklar', description: 'Tahsil edilmeyen alacaklar' },
-          { command: 'kategoriler', description: 'Kategoriler' },
-          { command: 'tablo', description: 'Harcama tablosu' },
-          { command: 'grafik', description: 'Harcama grafiği' },
-          { command: 'yardim', description: 'Kullanım örnekleri' },
-        ],
-      });
+      this.db.del('menuVersion');
       bot = { name: me.username, key: secret, origin };
       this.db.put('bot', bot);
     }
+    await this.commands();
     const code = UID(),
       token = UID() + UID(),
       hash = await digest(token);
@@ -137,7 +151,8 @@ export class Account extends DurableObject {
   async webhook(u) {
     if (!privateUpdate(u, this.env.TELEGRAM_USER_ID)) return json({ ok: true });
     const db = this.db;
-    if (u.callback_query)
+    const billButton = /^b(d|e|z|b|add|no):/.test(u.callback_query?.data || '');
+    if (u.callback_query && !billButton)
       this.ctx.waitUntil(
         tg(this.env, 'answerCallbackQuery', { callback_query_id: u.callback_query.id }).catch(() => {}),
       );
@@ -178,7 +193,16 @@ export class Account extends DurableObject {
         db.put('devices', [...previous.slice(-4), pass.hash]);
         db.enqueue({ edit, text: '<b>Cep Payı bağlandı.</b>\n\n' + help });
       });
-    } else db.receive(u, text);
+    } else {
+      const answer = db.receive(u, text);
+      if (billButton)
+        this.ctx.waitUntil(
+          tg(this.env, 'answerCallbackQuery', {
+            callback_query_id: u.callback_query.id,
+            text: answer || '',
+          }).catch(() => {}),
+        );
+    }
     this.flush();
     return json({ ok: true });
   }
@@ -246,7 +270,7 @@ export class Account extends DurableObject {
     try {
       if (path === '/api/quick') return await this.quick(req);
       const raw = await req.text();
-      if (raw.length > 150000) return json({}, 413);
+      if (raw.length > (path === '/api/photo' ? 1400100 : 150000)) return json({}, 413);
       const body = JSON.parse(raw || '{}');
       if (path === '/telegram/webhook') return await this.webhook(body);
       if (path === '/api/link/start') {
@@ -274,6 +298,12 @@ export class Account extends DurableObject {
           active: (db.get('links') || []).some((x) => x.hash === hash && x.expires > Date.now()),
         });
       if (!linked) return json({ error: 'Telegram bağlantısını yenile.' }, 401);
+      if (path === '/api/photo') {
+        await this.arm();
+        if (!(db.get('devices') || []).includes(hash)) return json({}, 401);
+        const ok = db.tx(() => db.bots.storePhoto(body));
+        return ok ? json({ ok }) : json({ error: 'Bu fotoğraf beklenmiyor.' }, 400);
+      }
       if (path === '/api/siri/issue') {
         // Her telefonun tek bir yazma izni vardır. Eşitleme anahtarı kestirmeye verilmez.
         const code = 'cp_' + UID() + UID();
@@ -311,7 +341,13 @@ export class Account extends DurableObject {
           }
           this.flush();
         }
-        return json({ state: db.read(), status: { ...db.status(), siri: !!db.get('siri:' + hash) } });
+        this.ctx.waitUntil(this.commands().catch(() => {}));
+        const state = db.read();
+        return json({
+          state,
+          needPhotos: db.bots.missing(state.bills),
+          status: { ...db.status(), siri: !!db.get('siri:' + hash) },
+        });
       }
       if (path === '/api/retry' || path === '/api/test') {
         await this.arm();

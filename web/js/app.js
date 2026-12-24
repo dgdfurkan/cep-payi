@@ -38,6 +38,9 @@ import {
 } from './forms.js';
 import { voiceSupported } from './voice.js';
 import { income, loan, expense, remaining, cashflow } from './domain.js';
+import { openBillList, openBill, billCount } from './billsview.js';
+import { linkedBill, billText, futureBills } from './bills.js';
+import { monthlyReport, monthlyLink } from './monthly.js';
 import { plans } from './plans.js';
 import { repeatText, WINDOWS } from './repeat.js';
 
@@ -161,6 +164,7 @@ function home() {
     entries = select(s, selected, period, category === 'all' ? 'ledger' : category),
     limit = s.prefs.limits[category]?.[period];
   const spent = sum(entries.filter(expense));
+  const bills = billCount();
   const pending = s.entries.filter((e) => e.category === 'uncategorized').length;
   return (
     top() +
@@ -169,6 +173,9 @@ function home() {
       : entries.length
         ? `<button class="progress" data-act="limit" data-id="${category}"><div class="progress-h"><span>Toplam Harcama</span><b>Limit Belirle</b></div><strong class="total">${money(spent)}</strong></button>`
         : '') +
+    (bills
+      ? `<div class="group review-link">${row({ ic: 'bill', label: 'Bekleyen Ödemeler', act: 'bills', value: bills + ' ödeme' })}</div>`
+      : '') +
     (pending && category === 'all'
       ? `<div class="group review-link">${row({ ic: 'untagged', label: 'Kategorisiz Harcamalar', act: 'uncategorized', value: pending + ' işlem' })}</div>`
       : '') +
@@ -204,13 +211,16 @@ function reviewPending() {
 function finance() {
   const s = model(),
     flow = cashflow(s, selected, period);
+  const { nextTotals, upcoming } = futureBills(s.bills);
+
   return `<div class="group finance">
  <div class="pay-line"><b>Dönem Farkı</b><strong class="${flow.net < 0 ? 'bad' : 'positive'}">${money(flow.net)}</strong></div>
  <div class="cash-summary"><span>Gelir<b>${money(flow.received)}</b></span><span>Harcama<b>${money(flow.spent)}</b></span></div>
  ${flow.lent || flow.repaid ? `<div class="cash-summary"><span>Verilen Borç<b>${money(flow.lent)}</b></span><span>Tahsilat<b>${money(flow.repaid)}</b></span></div>` : ''}
+ ${upcoming.length ? `<button class="upcoming-pay" data-act="bills">${icon('bill')}<span>Yaklaşan Ödemeler<small>${nextTotals.missing ? nextTotals.missing + ' tutar henüz girilmedi.' : 'Ödeme onaylandığında limitin güncellenir.'}</small></span><strong>${nextTotals.known ? money(nextTotals.known) : 'Ayrıntılar'}</strong></button>` : ''}
  <div class="cash-links"><button data-act="ledger" data-id="income">${icon('income')}Gelirler</button><button data-act="ledger" data-id="loan">${icon('loan')}Alacaklar</button></div>
  </div>
- <div class="group">${row({ ic: 'bell', act: 'plans', label: 'Bildirim Planları', value: (s.prefs.schedules || []).filter((r) => r.enabled).length + ' etkin' })}</div>`;
+ <div class="group">${row({ ic: 'bill', act: 'bills', label: 'Faturalar', value: billCount() ? billCount() + ' bekliyor' : (s.bills || []).length + ' kayıt' })}${row({ ic: 'bell', act: 'plans', label: 'Bildirim Planları', value: (s.prefs.schedules || []).filter((r) => r.enabled).length + ' etkin' })}</div>`;
 }
 function book(kind) {
   const s = model(),
@@ -282,7 +292,7 @@ function budget() {
   );
 }
 function overview() {
-  return top() + detail.body();
+  return top() + monthlyLink() + detail.body();
 }
 function settings() {
   const p = model().prefs,
@@ -327,7 +337,7 @@ function settings() {
  <div class="section-h">Veriler ve Kurulum</div><div class="group">
  ${row({ ic: 'share', label: 'Kayıtları Dışa Aktar', act: 'export', value: 'JSON' })}
  ${row({ ic: 'mobile', label: 'Ana Ekrana Ekleme', act: 'install' })}
- </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.4.0</div>`;
+ </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.5.0</div>`;
 }
 function render() {
   const c = connection();
@@ -394,6 +404,8 @@ function changeDate(date) {
   render();
 }
 function enter(options = {}) {
+  const ref = options.entry && linkedBill(model().bills, options.entry.id);
+  if (ref) return openBill(ref);
   compose({
     day: selected,
     category: category === 'all' ? null : category,
@@ -410,7 +422,12 @@ function enter(options = {}) {
 function conflict() {
   const { remote, op } = differences();
   if (!remote || !op) return;
+  const billOp = ['bill', 'bill-remove', 'period'].includes(op.kind);
   const describe = (item, p) => {
+    if (billOp)
+      return item?.title
+        ? item.title + ' · ' + billText(item) + ' · ' + item.time
+        : 'Fatura silindi veya ilgili dönem artık yok.';
     if (op.kind === 'prefs') {
       const limits = Object.entries(p.limits).flatMap(([key, rows]) =>
         Object.entries(rows).map(
@@ -450,11 +467,11 @@ function conflict() {
       : 'Kayıt silindi.';
   };
   const local = describe(
-    op.kind === 'remove' ? null : op.value,
+    billOp ? model().bills?.find((b) => b.id === op.value.id) : op.kind === 'remove' ? null : op.value,
     op.kind === 'prefs' ? op.value : model().prefs,
   );
   const server = describe(
-    remote.entries.find((e) => e.id === op.value.id),
+    (billOp ? remote.bills || [] : remote.entries).find((e) => e.id === op.value.id),
     remote.prefs,
   );
   const sh = sheet({
@@ -561,6 +578,10 @@ async function action(el) {
       return reviewPending();
     case 'ledger':
       return book(id);
+    case 'bills':
+      return openBillList();
+    case 'monthly':
+      return monthlyReport(model(), selected, id === 'demo');
     case 'plans':
       return plans();
     case 'add':
@@ -576,6 +597,7 @@ async function action(el) {
       }
       return enter({ entry });
     case 'remove':
+      if (linkedBill(model().bills, entry.id)) return enter({ entry });
       return removeEntry(entry);
     case 'filter':
       return chooseCategory(
@@ -695,9 +717,13 @@ document.addEventListener('visibilitychange', () => {
   render();
 });
 applyTheme(appearance.color, appearance.mode);
-openStore(render).catch(() => {
-  main.innerHTML =
-    '<div class="page"><h2>Kayıt Alanı Açılamadı</h2><p>Kalıcı kayıt için cihazında boş alan olduğundan emin ol ve sayfayı yeniden aç.</p></div>';
-});
+openStore(render)
+  .then(() => {
+    if (location.hash === '#ornek-ay') monthlyReport(model(), selected, true);
+  })
+  .catch(() => {
+    main.innerHTML =
+      '<div class="page"><h2>Kayıt Alanı Açılamadı</h2><p>Kalıcı kayıt için cihazında boş alan olduğundan emin ol ve sayfayı yeniden aç.</p></div>';
+  });
 if ('serviceWorker' in navigator)
   navigator.serviceWorker.register('./sw.js').catch(() => toast('Çevrimdışı kullanım hazırlanamadı.'));

@@ -13,10 +13,11 @@ export async function tg(env, method, body) {
     throw Object.assign(Error('Telegram yanıt vermedi.'), { uncertain: true });
   }
   if (!data.ok) {
-    if (method === 'editMessageText' && data.description?.includes('message is not modified'))
+    if (method.startsWith('editMessage') && data.description?.includes('message is not modified'))
       return { message_id: body.message_id };
     throw Object.assign(Error('Telegram isteği başarısız oldu.'), {
       code: data.error_code,
+      description: data.description,
       retryAfter: data.parameters?.retry_after,
     });
   }
@@ -24,6 +25,54 @@ export async function tg(env, method, body) {
 }
 export async function deliver(env, msg, render) {
   const common = { chat_id: env.TELEGRAM_USER_ID, parse_mode: 'HTML' };
+  if (msg.erase) {
+    const ref = { chat_id: common.chat_id, message_id: msg.erase };
+    try {
+      return await tg(env, 'deleteMessage', ref);
+    } catch (e) {
+      if (e.code !== 400) throw e;
+      if (msg.card && !/not found/i.test(e.description || '')) {
+        try {
+          return await tg(env, 'editMessageReplyMarkup', {
+            ...ref,
+            reply_markup: { inline_keyboard: [] },
+          });
+        } catch (err) {
+          if (err.code !== 400) throw err;
+        }
+      }
+      return true;
+    }
+  }
+  if (msg.card && msg.edit) {
+    const edit = (caption) =>
+      tg(env, caption ? 'editMessageCaption' : 'editMessageText', {
+        ...common,
+        message_id: msg.edit,
+        [caption ? 'caption' : 'text']: msg.text,
+        reply_markup: msg.reply_markup,
+      });
+    try {
+      return await edit(msg.captionEdit);
+    } catch (e) {
+      if (/no text|no caption/i.test(e.description || '')) return edit(!msg.captionEdit);
+      throw e;
+    }
+  }
+  if (msg.attachment) {
+    const data = { ...common, caption: msg.text.slice(0, 1024), reply_markup: msg.reply_markup };
+    const { data: bytes, file_id } = msg.attachment;
+    try {
+      if (file_id) return await tg(env, 'sendPhoto', { ...data, photo: file_id });
+      const form = new FormData();
+      for (const [k, v] of Object.entries(data))
+        form.append(k, typeof v === 'object' ? JSON.stringify(v) : v);
+      form.append('photo', new Blob([bytes], { type: 'image/jpeg' }), 'fatura.jpg');
+      return await tg(env, 'sendPhoto', form);
+    } catch (e) {
+      if (e.code === 403 || e.code === 429 || e.uncertain) throw e;
+    }
+  }
   if (msg.chart) {
     const png = await render(msg.chart);
     const form = new FormData();

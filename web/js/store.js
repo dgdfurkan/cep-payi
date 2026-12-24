@@ -1,4 +1,9 @@
 import { apply, initial, operation } from './domain.js';
+const subscribers = new Set();
+export const onRecord = (fn) => {
+  subscribers.add(fn);
+  return () => subscribers.delete(fn);
+};
 import { firstLink, reconcile } from './sync.js';
 
 let db, record, redraw, active, timer;
@@ -22,7 +27,10 @@ export async function openStore(paint) {
     req.onsuccess = () => ok(req.result);
     req.onerror = () => fail(req.error);
   });
-  await change(() => {});
+  await change((r) => {
+    r.state.bills ??= [];
+  });
+  collectPhotos();
   navigator.storage?.persist?.().catch(() => {});
   if (tab) tab.onmessage = () => change(() => {}, false);
   window.addEventListener('online', refresh);
@@ -53,16 +61,23 @@ function change(fn, publish = true) {
       record = rec;
       if (publish) tab?.postMessage('refresh');
       redraw();
+      for (const fn of subscribers) fn();
       resolve();
     };
   });
 }
 export async function save(kind, value) {
-  const op = operation(kind, value);
+  return saveBatch([[kind, value]]);
+}
+// Aynı formda gün ve tutar değişikliği, telefonda tek transaction içinde uygulanır.
+export async function saveBatch(actions) {
+  const ops = actions.map(([kind, value]) => operation(kind, value));
   await change((r) => {
     if (r.conflict) throw Error('Önce Ayarlar bölümündeki eşitleme sorununu çöz.');
-    r.state = apply(r.state, op);
-    if (r.everLinked || r.token) r.queue.push(op);
+    for (const op of ops) {
+      r.state = apply(r.state, op);
+      if (r.everLinked || r.token) r.queue.push(op);
+    }
   });
   refresh();
 }
@@ -157,6 +172,26 @@ async function sync() {
       r.error = '';
       if (!r.queue.length) r.state = res.state;
     });
+    if (!record.queue.length && record.token === token && res.needPhotos?.length) {
+      for (const id of res.needPhotos) {
+        if (record.token !== token || record.queue.length) break;
+        const file = await getPhoto(id);
+        if (!file) continue;
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        let bin = '';
+        for (let i = 0; i < bytes.length; i += 16384)
+          bin += String.fromCharCode(...bytes.subarray(i, i + 16384));
+        try {
+          await request('photo', { id, data: btoa(bin) }, token);
+        } catch (e) {
+          if (e.status === 401) throw e;
+          await change((r) => {
+            r.error = 'Fatura fotoğrafı yüklenemedi. Yeniden denenecek.';
+          });
+          break;
+        }
+      }
+    }
   } while (record.queue.length && record.token === token && !record.conflict);
 }
 export function refresh() {
@@ -188,4 +223,38 @@ export function refresh() {
         );
     });
   return active;
+}
+
+function photoRequest(mode, fn) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('local', mode);
+    const req = fn(tx.objectStore('local'));
+    tx.oncomplete = () => resolve(req.result);
+    tx.onabort = () => reject(tx.error || Error('Fotoğraf saklanamadı.'));
+  });
+}
+// WebKit gizli oturumlarda Blob saklayamayabilir. JPEG baytlarını doğrudan sakla.
+export async function putPhoto(id, blob) {
+  const data = await blob.arrayBuffer();
+  return photoRequest('readwrite', (s) => s.put({ data, at: Date.now() }, 'photo:' + id));
+}
+export async function getPhoto(id) {
+  const row = await photoRequest('readonly', (s) => s.get('photo:' + id));
+  return row?.data ? new Blob([row.data], { type: 'image/jpeg' }) : null;
+}
+export const dropPhoto = (id) =>
+  photoRequest('readwrite', (s) => s.delete('photo:' + id)).catch(() => {});
+// Yeni çekilen fotoğraf başka sekmede henüz açık bir forma ait olabilir.
+function collectPhotos() {
+  const refs = new Set(
+    record.state.bills.flatMap((b) => Object.values(b.periods).map((p) => 'photo:' + p.photo)),
+  );
+  const tx = db.transaction('local', 'readwrite');
+  const r = tx.objectStore('local').openCursor(IDBKeyRange.bound('photo:', 'photo;'));
+  r.onsuccess = () => {
+    const cur = r.result;
+    if (!cur) return;
+    if (!refs.has(cur.key) && cur.value.at < Date.now() - 3600000) cur.delete();
+    cur.continue();
+  };
 }

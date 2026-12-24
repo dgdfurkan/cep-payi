@@ -1,6 +1,6 @@
 {
   "name": "cep-payi",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -16,6 +16,8 @@
     "shortcut": "node scripts/shortcut.mjs",
     "test:worker": "npm run build && node scripts/smoke.mjs",
     "test:mobile": "node scripts/mobile.mjs",
+    "test:bills": "npm run pages && node scripts/mobile.mjs webkit --bills && node scripts/mobile.mjs chromium --bills",
+    "example": "node scripts/example.mjs",
     "format": "prettier --write --single-quote --print-width 105 web/js web/app.css web/index.html web/sw.js tests scripts worker",
     "pages": "node scripts/pages.mjs",
     "pretest:mobile": "npm run pages",

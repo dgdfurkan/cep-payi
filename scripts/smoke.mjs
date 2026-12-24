@@ -3,7 +3,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { setTimeout as pause } from 'node:timers/promises';
-import { initial, operation } from '../web/js/domain.js';
+import { newBill, makeSnooze, monthKey } from '../web/js/bills.js';
+import { initial, operation, now, UID } from '../web/js/domain.js';
 
 // Ağ çıkışının tamamı bu süreçte kalır. Gerçek bir hesap veya anahtar kullanılmaz.
 const origin = 'https://cep-payi.test';
@@ -40,12 +41,13 @@ const createWorker = (configured) =>
         assert.equal(url.origin, 'https://api.telegram.org');
         const method = url.pathname.split('/').pop();
         let body;
-        if (method === 'sendPhoto') {
+        if (method === 'sendPhoto' && req.headers.get('content-type').includes('multipart')) {
           const form = await req.formData();
           const photo = form.get('photo');
           body = {
             chat_id: form.get('chat_id'),
             caption: form.get('caption'),
+            reply_markup: JSON.parse(form.get('reply_markup') || 'null'),
             mime: photo.type,
             png: Buffer.from(await photo.arrayBuffer()),
           };
@@ -60,7 +62,10 @@ const createWorker = (configured) =>
             ? { username: 'cep_payi_test_bot' }
             : method === 'getWebhookInfo'
               ? { url: webHook }
-              : { message_id: sent.length };
+              : {
+                  message_id: sent.length,
+                  ...(body.mime === 'image/jpeg' ? { photo: [{ file_id: 'telegram-photo' }] } : {}),
+                };
         return Response.json({ ok: true, result });
       },
     }),
@@ -261,6 +266,63 @@ try {
   const finalCode = (await api('siri/issue')).code;
   assert.equal((await api('sync')).state.entries.length, countBefore + 2);
   console.log('Siri kaydı, yinelenen istek, tek bildirim, düzenleme ve erişim sınırları doğrulandı.');
+
+  assert.ok(sent.some((m) => m.commands?.some((x) => x.command === 'odenecek')));
+  const key = monthKey(now().date),
+    pic = UID(),
+    id = UID();
+  const plan = {
+    ...newBill('elektrik', 1, 31),
+    title: 'Ev Elektriği',
+    time: '09:00',
+    first: key,
+    id,
+    interval: 1,
+    periods: { [key]: { photo: pic, cents: 34415 } },
+  };
+  const created = await api('sync', { op: operation('bill', plan) });
+  assert.deepEqual(created.needPhotos, [pic]);
+  const data = Buffer.concat([
+    Buffer.from([255, 216, 255]),
+    Buffer.alloc(320000),
+    Buffer.from([255, 217]),
+  ]).toString('base64');
+  await api('photo', { id: UID(), data }, 400);
+  await api('photo', { id: pic, data });
+  assert.deepEqual((await api('sync')).needPhotos, []);
+  const snooze = makeSnooze(plan, key, Date.now() + 1400, Date.now());
+  await api('sync', { op: operation('period', { id, key, patch: { snooze } }) });
+  const firstCard = await expectMessage((m) => m.mime === 'image/jpeg');
+  const mid = sent.indexOf(firstCard) + 1;
+  assert.match(firstCard.caption, /344,15 TL/);
+  const hit = async (tag, n) => {
+    const u = callback(tag, n);
+    u.callback_query.message.message_id = mid;
+    await post(hook, u, secret);
+    return expectMessage((x) => x.callback_query_id === String(n));
+  };
+  const [done, defer] = firstCard.reply_markup.inline_keyboard[0];
+  assert.match((await hit(defer.callback_data, 980)).text, /Süreye/);
+  const menu = await expectMessage(
+    (m) => m.method === 'editMessageCaption' && m.caption?.includes('sohbete'),
+  );
+  await hit(menu.reply_markup.inline_keyboard[2][0].callback_data, 981);
+  await post(
+    hook,
+    { update_id: 982, message: { chat, from: { id: 42 }, text: '45 dk', message_id: 991 } },
+    secret,
+  );
+  await expectMessage((m) => m.method === 'editMessageCaption' && m.caption?.includes('Ertelendi'));
+  assert.match((await hit(done.callback_data, 983)).text, /Ödendi/);
+  await hit(done.callback_data, 984);
+  const result = await api('sync');
+  assert.equal(result.state.entries.filter((e) => e.title === plan.title).length, 1);
+  assert.equal(result.state.bills[0].periods[key].status, 'done');
+  assert.deepEqual(result.needPhotos, []);
+  await api('photo', { id: pic, data }, 400);
+  await expectMessage((m) => m.method === 'deleteMessage' && m.message_id === mid);
+  assert.equal(sent.filter((m) => m.mime === 'image/jpeg').length, 1);
+  console.log('Fotoğraflı fatura, zamanlama, erteleme, tek harcama ve sohbet temizliği doğrulandı.');
   await api('unlink');
   await siriCall(finalCode, spent, 401);
   await api('sync', {}, 401);

@@ -1,3 +1,5 @@
+import { BillBot } from './billbot.js';
+import { nextBill, dueBills } from '../web/js/bills.js';
 import {
   apply,
   initial,
@@ -17,7 +19,7 @@ import { parseExpense, parseReport } from '../web/js/parse.js';
 import { buttons, draftView, escape, report, summary, scheduledReport } from './reports.js';
 
 export const help =
-  'İşlemi yaz veya sesli mesaj gönder.\n\nDün Migros’ta 245 lira harcadım.\nGelir ek iş 3.000 TL\nAlacak Deniz 1.500 TL\n\nBir kategoriyi görmek için adını yaz. Dönemi ve görünümü de ekleyebilirsin.\n\nMarket\nMarket bu hafta tablo\nBu ay yemek grafiği\n/limit hafta\n/gelirler\n/alacaklar\n/ozet\n/kategoriler';
+  'İşlemi yaz veya sesli mesaj gönder.\n\nDün Migros’ta 245 lira harcadım.\nGelir ek iş 3.000 TL\nAlacak Deniz 1.500 TL\n\nBir kategoriyi görmek için adını yaz. Dönemi ve görünümü de ekleyebilirsin.\n\nMarket\nMarket bu hafta tablo\nBu ay yemek grafiği\n/limit hafta\n/gelirler\n/odenecek\nElektrik faturası her ayın 10’u ile 15’i arası\n/alacaklar\n/ozet\n/kategoriler';
 
 export class Ledger {
   constructor(sql, transaction) {
@@ -26,11 +28,13 @@ export class Ledger {
     this.run('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY,v TEXT NOT NULL)');
     this.run('CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY, data TEXT NOT NULL)');
     this.run('CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY)');
+    this.run('CREATE TABLE IF NOT EXISTS bills (id TEXT PRIMARY KEY, data TEXT NOT NULL)');
     this.run(
       "CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT NOT NULL, due INTEGER NOT NULL, attempts INTEGER DEFAULT 0, status TEXT DEFAULT 'pending')",
     );
     this.run('CREATE INDEX IF NOT EXISTS pending ON jobs(status,due)');
     this.run('CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY,due INTEGER NOT NULL)');
+    this.bots = new BillBot(this);
     this.run('CREATE INDEX IF NOT EXISTS upcoming ON events(due)');
   }
   get(k) {
@@ -47,6 +51,7 @@ export class Ledger {
     return {
       prefs: this.get('prefs') || initial().prefs,
       entries: this.run('SELECT data FROM entries ORDER BY rowid DESC').map((x) => JSON.parse(x.data)),
+      bills: this.run('SELECT data FROM bills ORDER BY rowid').map((x) => JSON.parse(x.data)),
     };
   }
   enqueue(data, ts = Date.now()) {
@@ -80,6 +85,14 @@ export class Ledger {
         this.setEvent('rule:' + rule.id, nextRun(rule, ts));
     }
   }
+  // Fatura başına tek olay: sıradaki an. Zamanı gelmiş ama işlenmemiş olay varsa o korunur.
+  planBill(bill, ts = Date.now()) {
+    const id = 'bill:' + bill.id,
+      old = this.run('SELECT due FROM events WHERE id=?', id)[0],
+      next = nextBill(bill, Math.min(ts, (old?.due ?? Infinity) - 1));
+    this.run('DELETE FROM events WHERE id=?', id);
+    if (next) this.run('INSERT INTO events VALUES (?,?)', id, next.due);
+  }
   // Bir zaman dilimini kuyruğa alma ve sıradaki zamanı belirleme bölünmez bir işlemdir.
   tick(ts = Date.now()) {
     this.tx(() => {
@@ -97,6 +110,19 @@ export class Ledger {
           // Uzun kesintiden sonra eski raporları art arda gönderme.
           const stamp = now(nextRun(r, when) <= ts ? ts : when);
           for (const msg of scheduledReport(state, r, stamp)) this.enqueue({ ...msg, event: id }, ts);
+        } else if (type === 'cleanup') {
+          this.bots.collect(ts);
+        } else if (type === 'bill') {
+          const b = state.bills.find((b) => b.id === key);
+          if (!b) continue;
+          this.planBill(b, ts);
+          // Yazı burada üretilmez. Gönderirken dönemin son durumuna yeniden bakılır.
+          for (const j of dueBills(b, ts, when)) {
+            const same =
+              "json_extract(data,'$.bill')=? AND json_extract(data,'$.period')=? AND json_extract(data,'$.edit') IS NULL AND status='pending'";
+            if (!this.run('SELECT 1 FROM jobs WHERE ' + same, b.id, j.key).length)
+              this.enqueue({ bill: b.id, period: j.key, when: j.due, later: !!j.snoozed }, ts);
+          }
         } else {
           const e = state.entries.find((e) => e.id === key);
           if (!e?.reminder || (loan(e) && !remaining(e))) continue;
@@ -122,6 +148,18 @@ export class Ledger {
     if (!this.mark('op:' + op.id)) return;
     const before = this.read(),
       after = apply(before, op);
+    if (['bill', 'bill-remove', 'period'].includes(op.kind)) {
+      this.bots.afterWrite(before, after, op);
+      const b = after.bills.find((b) => b.id === op.value.id);
+      if (b) {
+        this.run('INSERT OR REPLACE INTO bills VALUES (?,?)', b.id, JSON.stringify(b));
+        this.planBill(b);
+      } else {
+        this.run('DELETE FROM bills WHERE id=?', op.value.id);
+        this.run('DELETE FROM events WHERE id=?', 'bill:' + op.value.id);
+      }
+      return;
+    }
     if (op.kind === 'prefs') {
       this.plan(before.prefs, after.prefs);
       this.put('prefs', after.prefs);
@@ -163,6 +201,7 @@ export class Ledger {
         this.enqueue({ ...draftView(state, clean), edit });
       };
       if (cb) {
+        if (/^b(d|e|z|b|add|no):/.test(cb.data)) return this.bots.button(cb);
         const [action, id, value] = String(cb.data || '').split(':');
         const mid = cb.message.message_id;
         if (action === 'undo' || action === 'remove') {
@@ -236,6 +275,7 @@ export class Ledger {
           ] || 'week';
         return this.enqueue(scheduledReport(state, { scope: 'all', period, format: 'brief' }, stamp)[0]);
       }
+      if (this.bots.receive(m, text, state, active ? draft : null)) return;
       const q = parseReport(text, p, stamp);
       if (q) {
         for (const message of report(state, q)) this.enqueue(message);
@@ -271,22 +311,44 @@ export class Ledger {
     );
     for (const job of rows) {
       if (!this.run("SELECT 1 FROM jobs WHERE id=? AND status='pending'", job.id).length) continue;
-      let msg = JSON.parse(job.data);
+      const spec = JSON.parse(job.data);
+      let msg = spec.bill ? this.bots.prepare(spec, ts) : spec;
+      if (spec.amount && this.get('billAmount')?.bill !== spec.amount.bill) msg = null;
+      if (!msg) {
+        this.run('DELETE FROM jobs WHERE id=?', job.id);
+        continue;
+      }
       try {
         const result = await send(msg);
         this.tx(() => {
           this.run('DELETE FROM jobs WHERE id=?', job.id);
-          this.put('sent', { at: Date.now(), mid: result?.message_id || null });
+          this.bots.delivered(spec, msg, result, ts);
+          if (!spec.erase) this.put('sent', { at: Date.now(), mid: result?.message_id || null });
         });
       } catch (e) {
         const tries = job.attempts + 1;
-        if (msg.edit && e.code === 400) {
+        const billJob = spec.bill || spec.erase || spec.hint || spec.amount;
+        if (billJob && spec.edit && e.code === 400) {
+          this.run('DELETE FROM jobs WHERE id=?', job.id);
+          continue;
+        }
+        if (
+          billJob &&
+          (tries >= 3 || e.code === 403 || /chat not found|bot was blocked/i.test(e.description || ''))
+        ) {
+          this.run("UPDATE jobs SET status='failed',attempts=? WHERE id=?", tries, job.id);
+          continue;
+        }
+        if (!billJob && msg.edit && e.code === 400) {
           delete msg.edit;
           this.run('UPDATE jobs SET data=? WHERE id=?', JSON.stringify(msg), job.id);
         } else if (msg.chart && e.code === 400) {
           msg = { text: msg.caption + '\nGrafik hazırlanamadı. Tablo için /tablo yazabilirsin.' };
           this.run('UPDATE jobs SET data=? WHERE id=?', JSON.stringify(msg), job.id);
-        } else if (e.uncertain || tries >= 6 || (e.code >= 400 && e.code < 500 && e.code !== 429)) {
+        } else if (
+          !billJob &&
+          (e.uncertain || tries >= 6 || (e.code >= 400 && e.code < 500 && e.code !== 429))
+        ) {
           this.run(
             'UPDATE jobs SET status=?, attempts=? WHERE id=?',
             e.uncertain ? 'unknown' : 'failed',
@@ -295,7 +357,9 @@ export class Ledger {
           );
           continue;
         }
-        const delay = e.retryAfter || Math.min(300, 2 ** tries);
+        const delay = billJob
+          ? Math.max(60, e.retryAfter || 0)
+          : e.retryAfter || Math.min(300, 2 ** tries);
         this.run(
           'UPDATE jobs SET attempts=?,due=? WHERE id=?',
           tries,

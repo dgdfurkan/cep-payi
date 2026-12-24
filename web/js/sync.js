@@ -1,5 +1,6 @@
 import { initial, operation, apply, UID } from './domain.js';
 
+import { isCycle } from './bills.js';
 // İlk bağlantıda, geçmişte silinen hareketler ve düzenlemelerin eski hâlleri gönderilmez.
 export function firstLink(state) {
   const queue = [];
@@ -7,6 +8,7 @@ export function firstLink(state) {
   for (const e of [...state.entries].reverse()) {
     queue.push({ ...operation('add', { ...e, rev: '' }, e.id), history: true });
   }
+  for (const b of state.bills || []) queue.push(operation('bill', { ...b, rev: '' }, b.id));
   return { queue, state: queue.reduce(apply, initial()) };
 }
 
@@ -20,7 +22,8 @@ export function reconcile(remote, pending, keep) {
   const first = pending[0];
   for (const original of pending) {
     const id = ids.get(original.value.id) || original.value.id;
-    const item = state.entries.find((e) => e.id === id);
+    const bill = ['bill', 'bill-remove', 'period'].includes(original.kind);
+    const item = (bill ? state.bills || [] : state.entries).find((e) => e.id === id);
     const current = original.kind === 'prefs' ? state.prefs : item;
     if (original === first && !keep) {
       revs.set(original.id, current?.rev || '');
@@ -28,12 +31,24 @@ export function reconcile(remote, pending, keep) {
       continue;
     }
     if (original.kind !== 'prefs' && ids.get(original.value.id) === null) continue;
+    if (
+      original.kind === 'period' &&
+      (!item || (!isCycle(item, original.value.key) && original === first))
+    )
+      continue;
+    if (original.kind === 'period' && id === original.value.id) {
+      state = apply(state, original);
+      queue.push(original);
+      continue;
+    }
     let op = original;
     if (original === first && keep && original.kind !== 'prefs' && !item) {
-      if (original.kind === 'remove') continue;
+      if (original.kind === 'remove' || original.kind === 'bill-remove') continue;
       const newId = UID();
       ids.set(original.value.id, newId);
-      op = { ...operation('add', original.value, newId), history: original.history };
+      op = bill
+        ? operation('bill', { ...original.value, id: newId, rev: '', periods: {} }, newId)
+        : { ...operation('add', original.value, newId), history: original.history };
     } else if (original === first || revs.has(original.base) || id !== original.value.id) {
       const rev = original === first ? current?.rev : (revs.get(original.base) ?? original.base);
       const kind = original.kind === 'add' && item ? 'edit' : original.kind;

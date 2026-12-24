@@ -16,6 +16,34 @@ Cep Payı, [Gün Payı](https://github.com/dgdfurkan/gun-payi-telegram) ile ayn�
 
 Görsellerde örnek kayıtlar kullanıldı. Uygulama boş başlar. [Harcama taslağı](docs/ekranlar/taslak.png) · [Bütçe ekranı](docs/ekranlar/butce.png) · [Telegram grafiği](docs/ekranlar/telegram.png) · [Yüksek çözünürlüklü logo](marka/cep-payi.png)
 
+## Faturalar ve Abonelikler
+
+**Bütçe → Faturalar** bölümünde 32 ödeme türü arasından seçim yapabilir veya **Cümleyle Ekle** düğmesiyle bir taslak hazırlayabilirsin. Örneğin “Elektrik faturası her ayın 28’i ile 5’i arası, 452,30 TL” yaz. Aynı türden birden fazla faturaya farklı adlar verebilirsin.
+
+<p>
+  <img src="docs/ekranlar/fatura.png" alt="Ödeme aralığı ve fatura fotoğrafı" width="30%">
+  <img src="docs/ekranlar/odemeler.png" alt="Şimdi ödenecek faturalar" width="30%">
+  <img src="docs/ekranlar/gecmis.png" alt="Dönemlere göre ödeme geçmişi" width="30%">
+</p>
+
+* **Ödeme Günleri** bölümünde tek bir gün veya sonraki aya taşan bir aralık seç. Aralıktaki her gün İstanbul saatine göre seçtiğin saatte bildirim gelir. Öncesi ve sonrası için ek günler belirleyebilirsin. 31 seçeneği kısa aylarda ayın son gününü ifade eder.
+* **Sabit Tutar** açıkken gelecek dönemler son belirlediğin tutarla başlar. Kapalıyken önceki ödemen tutar alanında ipucu olarak görünür. **Otomatik Çekim** yalnızca bir takip ayarıdır. Cep Payı bankadan para çekmez. Çekimi kendin onaylarsın.
+* **Ödedim** ya da **Çekildi** seçildiğinde o dönemin hatırlatmaları sona erer. Tutar varsa ödeme günü için tek bir harcama oluşur. Tutar yoksa bir kez sorulur. İstersen daha sonra **Geçmiş** bölümünden ekleyebilirsin. Ödemeyi geri alırsan bağlı harcama da geri alınır. Faturanın tamamını silersen geçmiş harcamalar korunur.
+* **Yaklaşan Ödemeler** kullanılabilir limiti azaltmaz. Kredi kartı ekstreleri ödeme geçmişinde görünür ve harcama toplamına girmez. Ödemeyi daha önce elle harcama olarak kaydettiysen ikinci kez sayılmaması için ilgili faturada **Harcamalara Ekle** seçeneğini kapat.
+* **Geçmiş** tablosunun sütunları dönemin başladığı ayı gösterir. 28 Aralık ile 5 Ocak arasındaki faturayı 2 Ocak’ta ödersen fatura Aralık sütununda, harcama Ocak raporunda görünür. Varsayılan takip başlangıcı olan 1 Ocak 2027’den önceki ödemeler ilk bütçeye taşınmaz.
+* **Fotoğrafı Telegram’da Gönder** açık ve cihaz bağlıysa yalnızca ilgili, bekleyen dönemin sıkıştırılmış fotoğrafı sunucuya iletilir. Ödeme onaylandığında, dönem atlandığında veya seçenek kapandığında sunucu kopyası silinir. Telefonda saklanan fotoğraflar JSON yedeğine eklenmez.
+* **Telegram** üzerinden `/odenecek` bekleyen ödemeleri listeler. “Faturalar” yazarsan harcama kategorisinin raporunu alırsın. Son hatırlatmayı ertelemek için “45 dk”, “yarın 10’da” veya “2 Ocak” yazabilir ya da sesli mesaj gönderebilirsin. Birden çok hatırlatma varsa ilgili mesaja yanıt ver. Tutar sorusunu geçmek için `/atla` yaz.
+
+Gün Payı’ndaki eski kayıtlar korunur. İki uygulamada da aynı faturanın hatırlatması açıksa iki bottan da mesaj gelebilir.
+
+## Aylık Rapor
+
+**Özet → Aylık Rapor** ile seçili ayın veya maaş döneminin tamamını incele. Kategori satırlarına dokunarak harcamaları, günlük grafikteki bir sütuna dokunarak o günün işlemlerini görebilirsin.
+
+[Örnek Ayı Aç](https://dgdfurkan.github.io/cep-payi/#ornek-ay) · [Üç Sayfalık Örnek Rapor](output/pdf/Cep-Payi-Ocak-2027.pdf)
+
+Ocak 2027 örneğindeki iki gelir ve 50 harcama yalnızca bellekte oluşturulur. Örnek hiçbir kişisel kaydı değiştirmez ve Telegram bildirimi üretmez. PDF aynı kurmaca verilerden `npm run example` ile oluşturulur. Mobil fatura testleri için `npm run test:bills` komutunu kullanabilirsin.
+
 ## Harcama ve Bütçe
 
 * **Hareketler** ekranından gün, hafta veya ay seç. Seçtiğin dönem sekmeler arasında ve uygulamayı yeniden açtığında korunur. Satıra dokunarak kaydı düzenleyebilir, sola kaydırarak silebilirsin. Yeni kayıt için ortadaki artı düğmesine dokun.

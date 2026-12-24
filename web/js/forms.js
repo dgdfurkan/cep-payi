@@ -2,6 +2,9 @@ import { $, $$, sheet, toast, esc, confirmDanger, haptic } from './ui.js';
 import { icon } from './icons.js';
 import { picker, updatePicker, fieldName } from './controls.js';
 import { abortDictation, startDictation, stopDictation, listening, voiceSupported } from './voice.js';
+import { openBill } from './billsview.js';
+import { parseBill } from './billtext.js';
+import { billText } from './bills.js';
 import { parseExpense, categoryOf } from './parse.js';
 import { amountInput, parseMoney, cats, UID, label, PERIODS, now, money, short } from './domain.js';
 import { model, save, connection } from './store.js';
@@ -351,7 +354,17 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
       },
     });
   };
+  let billDraft = null;
+  const normalSave = submit.innerHTML;
   function preview() {
+    billDraft = parseBill(field.value, stamp.date);
+    submit.innerHTML = billDraft ? icon('bill') + 'Faturayı İncele' : normalSave;
+    if (billDraft) {
+      name.value = billDraft.title;
+      price.value = '';
+      feedback.textContent = billText(billDraft) + ' · ' + billDraft.time;
+      return;
+    }
     const result = parseExpense(field.value, model().prefs, stamp, initial.date);
     const oldMode = mode,
       oldCode = code;
@@ -407,7 +420,13 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
       });
     };
   if (dictate && mic) mic.click();
-  submit.onclick = persist(sh, async () => {
+  submit.onclick = () => {
+    if (billDraft) {
+      return openBill({ draft: billDraft, onSaved: () => sh.close() });
+    }
+    return commitEntry();
+  };
+  const commitEntry = persist(sh, async () => {
     const cents = parseMoney(price.value);
     if (!cents) {
       price.focus();

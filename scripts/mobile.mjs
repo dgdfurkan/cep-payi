@@ -109,6 +109,20 @@ const entry = async (text) => {
 try {
   await p.goto('http://127.0.0.1:' + port + base, { waitUntil: 'networkidle' });
   await p.waitForSelector('.empty-hero');
+  if (process.argv.includes('--bills')) {
+    const { testBills } = await import('./bill-phone.mjs');
+    await testBills({ p, act, shot, tap, wait, fill });
+    assert.deepEqual(errors, []);
+  } else await testApp();
+} catch (e) {
+  console.log((await p.locator('body').innerText()).slice(-750));
+  await p.screenshot({ path: folder + '/hata.png', scale: 'css' });
+  throw e;
+} finally {
+  if (server.listening) server.close();
+  await b.close();
+}
+async function testApp() {
   await shot('bos');
   await act('add');
   await shot('ekle');
@@ -405,11 +419,4 @@ try {
   assert.equal(await p.locator('[data-toggle]').first().getAttribute('aria-checked'), 'false');
 
   assert.deepEqual(errors, []);
-} catch (e) {
-  console.log((await p.locator('body').innerText()).slice(-750));
-  await p.screenshot({ path: folder + '/hata.png', scale: 'css' });
-  throw e;
-} finally {
-  if (server.listening) server.close();
-  await b.close();
 }

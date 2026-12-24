@@ -1,3 +1,4 @@
+import { applyBill, linkedBill } from './bills.js';
 import { SYMBOLS, COLORS, suggestIcon } from './symbols.js';
 // Tutarlar kuruş, günler İstanbul saatine göre YYYY-MM-DD olarak saklanır.
 export const PERIODS = { day: 'Günlük', week: 'Haftalık', month: 'Aylık' };
@@ -19,6 +20,7 @@ export const CATEGORIES = {
 export const UID = () => crypto.randomUUID().replaceAll('-', '').slice(0, 24);
 export const initial = () => ({
   entries: [],
+  bills: [],
   prefs: {
     rev: '',
     start: '2027-01-01',
@@ -323,10 +325,12 @@ export function apply(state, op) {
     check(state.entries.every((e) => !expense(e) || Object.hasOwn(cats(prefs), e.category)));
     return { ...state, prefs };
   }
+  if (['bill', 'bill-remove', 'period'].includes(op.kind)) return applyBill(state, op);
   check(['add', 'edit', 'remove'].includes(op.kind));
   const prev = state.entries.find((e) => e.id === op.value.id);
   if (op.kind === 'add') check(!prev && op.id === op.value.id, conflict);
   else check(prev && prev.rev === op.base, conflict);
+  if (prev) check(!linkedBill(state.bills, prev.id), 'Bu ödemeyi Faturalar bölümünden düzenle.');
   if (op.kind === 'edit' && prev.payments?.length)
     check(loan(op.value), 'Tahsilatları olan bir alacağı başka bir işlem türüne çeviremezsin.');
   const entries = state.entries.filter((e) => e.id !== op.value.id);
