@@ -4,6 +4,7 @@ import font from '../web/fonts/font-700.ttf';
 import { reportPdf } from './pdf.js';
 import { pngChart } from './raster.js';
 import { deliver, privateUpdate, tg, transcribe } from './telegram.js';
+import { pricesFor, sessionSummary } from './market.js';
 import { Ledger, help } from './ledger.js';
 import { buttons } from './reports.js';
 import { UID, cleanText, fold } from '../web/js/domain.js';
@@ -52,13 +53,13 @@ async function route(req, env) {
   const url = new URL(req.url);
   const path = url.pathname;
   if (path === '/health')
-    return json({ service: 'cep-payi', version: '0.7.0', telegram: ready(env), voice: !!env.AI });
+    return json({ service: 'cep-payi', version: '0.8.0', telegram: ready(env), voice: !!env.AI });
   if (!path.startsWith('/api/') && path !== '/telegram/webhook') return env.ASSETS.fetch(req);
   if (req.method !== 'POST') return json({ error: 'Bu istek desteklenmiyor.' }, 405);
   const quick = path === '/api/quick';
   if (quick && !ready(env))
     return plain('Harcama eklenmedi. Önce Cep Payı’nda Telegram kurulumunu tamamla.', 503);
-  if (!ready(env))
+  if (path !== '/api/market' && !ready(env))
     return json(
       {
         code: 'BOT_SETUP',
@@ -77,14 +78,25 @@ async function route(req, env) {
       !req.headers.get('content-type')?.includes('application/json')
     )
       return json({}, 403);
-    if ((quick || path.startsWith('/api/link/')) && env.LIMITER) {
+    if ((quick || path === '/api/market' || path.startsWith('/api/link/')) && env.LIMITER) {
       const { success } = await env.LIMITER.limit({
-        key: (quick ? 'quick:' : '') + (req.headers.get('CF-Connecting-IP') || 'local'),
+        key:
+          (quick ? 'quick:' : path === '/api/market' ? 'market:' : '') +
+          (req.headers.get('CF-Connecting-IP') || 'local'),
       });
       if (!success)
         return quick
           ? plain('Bir dakika sonra tekrar dene.', 429)
           : json({ error: 'Bir dakika sonra yeniden dene.' }, 429);
+    }
+  }
+  if (path === '/api/market') {
+    try {
+      const raw = await req.text();
+      if (raw.length > 2200) return json({}, 413);
+      return json(await pricesFor(JSON.parse(raw)));
+    } catch {
+      return json({ error: 'Piyasa isteğini kontrol et.' }, 400);
     }
   }
   return env.ACCOUNT.get(env.ACCOUNT.idFromName('owner:' + env.TELEGRAM_USER_ID)).fetch(req);
@@ -95,13 +107,14 @@ export class Account extends DurableObject {
     this.db = new Ledger(ctx.storage.sql, (fn) => ctx.storage.transactionSync(fn));
   }
   async commands() {
-    if (this.db.get('menuVersion') === 3) return;
+    if (this.db.get('menuVersion') === 4) return;
     if (!this.commandTask)
       this.commandTask = (async () => {
         await tg(this.env, 'setMyCommands', {
           commands: [
             { command: 'odenecek', description: 'Bekleyen faturalar ve son ödeme günleri' },
             { command: 'rapor', description: 'Haftalık, aylık veya iki tarih arasında ayrıntılı PDF' },
+            { command: 'portfoy', description: 'Yatırımların piyasa değeri ve getirisi' },
             { command: 'ozet', description: 'Bu ayın özeti' },
             { command: 'limit', description: 'Hafta başından beri harcama ve kalan limit' },
             { command: 'gelirler', description: 'Bu dönemdeki gelirler' },
@@ -113,7 +126,7 @@ export class Account extends DurableObject {
           ],
         });
 
-        this.db.put('menuVersion', 3);
+        this.db.put('menuVersion', 4);
       })().finally(() => {
         this.commandTask = null;
       });
@@ -221,10 +234,10 @@ export class Account extends DurableObject {
   }
   async sendPending() {
     this.db.tick();
-    await this.db.drain((msg) =>
+    await this.db.drain(async (msg) =>
       deliver(
         this.env,
-        msg,
+        msg.session ? await sessionSummary(this.db.read(), msg.session) : msg,
         (chart) => pngChart(chart, wasm, font),
         (pdf) => reportPdf(pdf, wasm, font),
       ),
@@ -279,7 +292,8 @@ export class Account extends DurableObject {
     try {
       if (path === '/api/quick') return await this.quick(req);
       const raw = await req.text();
-      if (raw.length > (path === '/api/photo' ? 1400100 : 150000)) return json({}, 413);
+      if (raw.length > (path === '/api/photo' ? 1400100 : path === '/api/sync' ? 450000 : 150000))
+        return json({}, 413);
       const body = JSON.parse(raw || '{}');
       if (path === '/telegram/webhook') return await this.webhook(body);
       if (path === '/api/link/start') {

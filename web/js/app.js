@@ -1,5 +1,15 @@
 import { $, esc, toast, sheet, applyTheme, haptic, actions, confirmDanger, row } from './ui.js';
 import { icon } from './icons.js';
+import {
+  portfolioCard,
+  portfolio,
+  importTrades,
+  sessionSettings,
+  learnedList,
+  refreshPortfolio,
+} from './portfolio.js';
+import { assetName, investmentOps } from './invest.js';
+import { sessions } from './sessions.js';
 import { showSiri } from './siri.js';
 import { choice, calendar, picker, fieldName } from './controls.js';
 import {
@@ -271,6 +281,7 @@ function budget() {
     (limit
       ? progress('all', sum(entries), limit)
       : `<button class="big-btn" data-act="limit" data-id="all">${icon('plus')}Genel Limit Belirle</button>`) +
+    portfolioCard() +
     finance() +
     head('Kategoriler') +
     `<div class="group">${Object.keys(cats(p))
@@ -318,6 +329,11 @@ function settings() {
  ${row({ ic: 'card', act: 'dates', label: 'Maaş Günü', value: 'Her ayın ' + p.payday + '. günü' })}
  ${row({ ic: 'repeat', act: 'dates', label: 'Aylık Limit', value: p.month === 'calendar' ? 'Takvim Ayı' : 'Maaş Dönemi' })}
  </div>
+ <div class="section-h">Finans</div><div class="group">
+ ${row({ ic: 'invest', act: 'portfolio', label: 'Portföyüm' })}
+ ${row({ ic: 'download', act: 'trade-import', label: 'Yatırımları İçe Aktar', value: 'JSON' })}
+ ${row({ ic: 'bell', act: 'sessions', label: 'Seans Bildirimleri', value: (p.sessions || []).length + ' etkin' })}</div>
+ <div class="section-h">Kategoriler</div><div class="group">${row({ ic: 'tag', act: 'learned', label: 'Öğrenilen Kategoriler', value: (p.learned || []).length + ' seçim' })}</div>
  <div class="section-h">Sesli Giriş</div><div class="group">${row({ ic: 'voiceWave', act: 'siri', label: 'Siri Kestirmesi', value: c.paired && c.status?.siri ? 'Kod Etkin' : 'Kurulum' })}</div>
  <div class="section-h">Telegram</div>
  <div class="group">
@@ -337,8 +353,11 @@ function settings() {
  <div class="section-h">Veriler ve Kurulum</div><div class="group">
  ${row({ ic: 'share', label: 'Kayıtları Dışa Aktar', act: 'export', value: 'JSON' })}
  ${row({ ic: 'mobile', label: 'Ana Ekrana Ekleme', act: 'install' })}
- </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.7.0</div>`;
+ </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.8.0</div>`;
 }
+window.addEventListener('quotes', () => {
+  if (tab === 'budget') render();
+});
 function render() {
   const c = connection();
   const notice = c.conflict
@@ -356,6 +375,7 @@ function render() {
     render.previous = content;
     main.dataset.ready = '1';
   }
+  if (tab === 'budget') refreshPortfolio();
   nav.innerHTML = Object.entries(tabs)
     .map(([k, [title, glyph]]) =>
       k === 'add'
@@ -423,7 +443,15 @@ function conflict() {
   const { remote, op } = differences();
   if (!remote || !op) return;
   const billOp = ['bill', 'bill-remove', 'period'].includes(op.kind);
+  const investment = investmentOps.includes(op.kind);
   const describe = (item, p) => {
+    if (investment) {
+      if (op.kind === 'trade-import')
+        return item?.rows ? item.rows.length + ' yatırım işlemi' : 'Kayıtlı portföy';
+      return item?.symbol
+        ? assetName(item) + ' · ' + item.quantity + ' × ' + item.price + ' · ' + short(item.date, true)
+        : 'İşlem silindi.';
+    }
     if (billOp)
       return item?.title
         ? item.title + ' · ' + billText(item) + ' · ' + item.time
@@ -448,6 +476,7 @@ function conflict() {
             r.enabled ? 'Etkin' : 'Duraklatıldı',
           ].join(' · '),
         ),
+        ...(p.sessions || []).map((k) => sessions[k]),
         ...limits,
       ].join('\n');
     }
@@ -467,11 +496,19 @@ function conflict() {
       : 'Kayıt silindi.';
   };
   const local = describe(
-    billOp ? model().bills?.find((b) => b.id === op.value.id) : op.kind === 'remove' ? null : op.value,
+    op.kind === 'trade-remove'
+      ? null
+      : billOp
+        ? model().bills?.find((b) => b.id === op.value.id)
+        : op.kind === 'remove'
+          ? null
+          : op.value,
     op.kind === 'prefs' ? op.value : model().prefs,
   );
   const server = describe(
-    (billOp ? remote.bills || [] : remote.entries).find((e) => e.id === op.value.id),
+    (investment ? remote.investments || [] : billOp ? remote.bills || [] : remote.entries).find(
+      (e) => e.id === op.value.id,
+    ),
     remote.prefs,
   );
   const sh = sheet({
@@ -538,6 +575,14 @@ async function action(el) {
   haptic();
   if (tab === 'report' && detail.action(act, id)) return;
   switch (act) {
+    case 'portfolio':
+      return portfolio();
+    case 'trade-import':
+      return importTrades();
+    case 'sessions':
+      return sessionSettings();
+    case 'learned':
+      return learnedList();
     case 'tab':
       changeTab(id);
       break;

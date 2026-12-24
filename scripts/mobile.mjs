@@ -17,6 +17,22 @@ const types = {
 const base = '/cep-payi/';
 const server = createServer(async (req, res) => {
   try {
+    if (req.url === '/api/market' && process.argv.includes('--invest')) {
+      let body = '';
+      for await (const chunk of req) body += chunk;
+      const { assets } = JSON.parse(body),
+        prices = {};
+      const values = { THYAO: 312, AAPL: 165, GRA: 5100, CEYREKALTIN: 8450, USD: 42, EUR: 50 };
+      for (const a of assets)
+        prices[a.market + ':' + a.symbol] = {
+          price: values[a.symbol],
+          source: 'Örnek Piyasa',
+          at: Date.parse('2027-01-05T18:10:00+03:00'),
+        };
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ prices }));
+      return;
+    }
     if (req.url === '/api/link/start') {
       res.writeHead(503, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ code: 'BOT_SETUP', error: 'Bot kurulumu eksik.' }));
@@ -109,7 +125,11 @@ const entry = async (text) => {
 try {
   await p.goto('http://127.0.0.1:' + port + base, { waitUntil: 'networkidle' });
   await p.waitForSelector('.empty-hero');
-  if (process.argv.includes('--categories')) {
+  if (process.argv.includes('--invest')) {
+    const { testInvest } = await import('./invest-phone.mjs');
+    await testInvest({ p, act, wait, fill, shot, tap, choose });
+    assert.deepEqual(errors, []);
+  } else if (process.argv.includes('--categories')) {
     const { testCategories } = await import('./category-phone.mjs');
     await testCategories({ p, act, wait, fill, shot, tap });
     assert.deepEqual(errors, []);

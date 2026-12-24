@@ -1,4 +1,4 @@
-import { cleanText, fold, label, money, now, operation, short } from '../web/js/domain.js';
+import { remembered, cleanText, fold, label, money, now, operation, short } from '../web/js/domain.js';
 import { parseExpense, extractCategory, hasCategoryMarker } from '../web/js/parse.js';
 
 export class SpokenError extends Error {}
@@ -94,7 +94,10 @@ export function spokenExpense(raw, prefs, at = now()) {
   if (!parsed.cents)
     throw new SpokenError('Kayıt eklenmedi. Tek bir tutar söyle. Örneğin “Migros 245 lira 50 kuruş”.');
   const category =
-    specified ?? (prefs.siriAuto !== false && parsed.category !== 'diger' ? parsed.category : unknown);
+    specified ??
+    (prefs.siriAuto !== false && (parsed.category !== 'diger' || remembered(parsed.title, prefs))
+      ? parsed.category
+      : unknown);
   const title = parsed.title || (category === unknown ? 'Harcama' : label(prefs, category));
   return {
     title: title.slice(0, 64).trim(),

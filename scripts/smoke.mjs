@@ -38,6 +38,24 @@ const createWorker = (configured) =>
       durableObjects: { ACCOUNT: { className: 'Account', useSQLite: true } },
       outboundService: async (req) => {
         const url = new URL(req.url);
+        if (url.origin === 'https://query1.finance.yahoo.com' && url.pathname.endsWith('/THYAO.IS')) {
+          assert.equal(req.headers.get('authorization'), null);
+          return Response.json({
+            chart: {
+              result: [
+                {
+                  meta: {
+                    symbol: 'THYAO.IS',
+                    currency: 'TRY',
+                    instrumentType: 'EQUITY',
+                    regularMarketTime: 1748957400,
+                    regularMarketPrice: 130,
+                  },
+                },
+              ],
+            },
+          });
+        }
         assert.equal(url.origin, 'https://api.telegram.org');
         const method = url.pathname.split('/').pop();
         let body;
@@ -374,6 +392,37 @@ try {
     assert.equal(docs().length, 3);
     console.log('Yerel alarm üç bağımsız planı aynı dakikada, birer kez ve uygulama açılmadan iletti.');
   }
+  const sample = { market: 'bist', symbol: 'THYAO' };
+  await post('/api/market', { assets: [{ market: 'us', symbol: 'invalid!' }] }, '', 400);
+  const quotes = await post('/api/market', { assets: [sample] });
+  assert.equal(quotes.prices['bist:THYAO'].price, 130);
+  const inv = operation('trade', { ...sample, id: UID(), date: '2025-01-03', quantity: 2, price: 100 });
+  const before = (await api('sync')).state.entries.length;
+  await api('sync', { op: inv });
+  const repeated = (await api('sync', { op: inv })).state;
+  assert.equal(repeated.investments.length, 1);
+  assert.equal(repeated.entries.length, before);
+  await post(hook, message('/portfoy', 1500), secret);
+  const port = await expectMessage((m) => m.text?.includes('Portföy Özeti'));
+  assert.match(port.text, /260,00 TL/);
+  assert.match(port.text, /%30/);
+  const change = operation('add', { ...op.value, title: 'Sabah Kahvesi', category: 'yemek' });
+  await api('sync', { op: change });
+  const receipt = await expectMessage((m) => m.text?.includes('Sabah Kahvesi'));
+  const editTag = receipt.reply_markup.inline_keyboard[0][1].callback_data;
+  await post(hook, callback(editTag, 1501), secret);
+  await expectMessage((m) => m.text?.includes('Yeni tutarı yazabilir'));
+  await post(hook, message('75,50 TL', 1502), secret);
+  const newReceipt = await expectMessage((m) => m.text?.includes('Sabah Kahvesi · 75,50 TL'));
+  assert.equal(newReceipt.method, 'editMessageText');
+  assert.equal(newReceipt.message_id, 99);
+  await post(hook, callback(newReceipt.reply_markup.inline_keyboard[1][0].callback_data, 1503), secret);
+  await post(hook, message('kahve', 1504), secret);
+  assert.equal(
+    (await api('sync')).state.prefs.learned.find((x) => x.title === 'Sabah Kahvesi').category,
+    'kahve',
+  );
+  console.log('Portföy, piyasa sorgusu, Telegram kartında tutar ve kategori düzeltmesi doğrulandı.');
   await api('unlink');
   await siriCall(finalCode, spent, 401);
   await api('sync', {}, 401);

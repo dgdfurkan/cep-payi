@@ -16,6 +16,41 @@ Cep Payı, [Gün Payı](https://github.com/dgdfurkan/gun-payi-telegram) ile ayn�
 
 Görsellerde örnek kayıtlar kullanıldı. Uygulama boş başlar. [Harcama taslağı](docs/ekranlar/taslak.png) · [Bütçe ekranı](docs/ekranlar/butce.png) · [Telegram grafiği](docs/ekranlar/telegram.png) · [Yüksek çözünürlüklü logo](marka/cep-payi.png)
 
+## Finans ve Portföy
+
+**Bütçe → Finans · Portföyüm → Ekle** yolunu izle. İşlem yönünü, tarihi, İstanbul saatini, miktarı, gerçekleşen birim fiyatı ve varsa komisyonu gir. Aldığın varlığa dokunarak yeni alış veya satış ekleyebilirsin. Geçmişteki bir işlemi düzenlemek ya da silmek için işlem satırına dokun. Yatırım kayıtları harcama limitlerini ve gelir gider raporlarını etkilemez.
+
+<p>
+  <img src="docs/ekranlar/finans.png" alt="Örnek portföyün kâr ve zararı" width="30%">
+  <img src="docs/ekranlar/portfoy-dagilim.png" alt="Örnek varlık dağılımı" width="30%">
+  <img src="docs/ekranlar/yatirim-ekle.png" alt="Örnek avro alımı" width="30%">
+</p>
+
+* **Kâr / Zarar** eldeki miktarın TL değerinden kalan alış maliyetini çıkarır. Yüzde hesabında bu fark kalan alış maliyetine bölünür. Komisyon alışta maliyete eklenir, satışta tutardan düşülür. Kısmi satışta eldeki miktarın ağırlıklı ortalama maliyeti esas alınır. İşlemler tarih ve saat sırasına göre, aynı dakika içindeyse önce alışlar işlenir. Satışla gerçekleşen sonuç ayrı gösterilir. Temettü, bölünme ve vergiler kendiliğinden eklenmez.
+* **Dağılım** seçili varlıkların TL değerlerini esas alır. Piyasayı, pozisyon durumunu veya tek tek varlıkları seçtiğinde toplamlar, grafik ve liste birlikte değişir. Alış fiyatıyla güncel fiyat ayrı saklanır. ABD hisselerinde maliyet işlem kuruyla, güncel değer son USD/TL kuruyla hesaplanır. Varlık ayrıntısında dolar bazında getiri de görünür.
+* **Fiyatlar** gecikmeli olabilir. Hisseler için [Yahoo Finance](https://finance.yahoo.com/), altın ve döviz için [Trunçgil Finans](https://finans.truncgil.com/), geçmiş ve bazı günlük kurlar için [Frankfurter](https://frankfurter.dev/) kullanılır. Altın ve dövizin TL değeri piyasanın alış fiyatına dayanır. Alış işlemi için gösterilen piyasa satış fiyatı yalnızca referanstır. İşlem fiyatını ve kuru kendi dekontuna göre kontrol et.
+* **Geçmiş fiyat** için hisse verisi varsa son 58 günde işlem saatine kadar olan beş dakikalık aralığın açılışı, daha eski tarihlerde günün kapanışı gösterilir. Geçmiş altın fiyatı otomatik gelmez. Günlük kur en son yayımlanan iş gününe ait olabilir. Sağlayıcıya sembol ve gerekli tarih bilgisiyle sorgu yapılır. Kişisel işlem tutarları fiyat sağlayıcılarına gönderilmez.
+* **Çevrimdışı kullanım** sırasında cihazdaki son fiyat ve zamanı gösterilir. Fiyat veya kur hiç alınamadıysa ilgili varlık piyasa değeri ve getiri hesabı dışında kalır. Varlık ayrıntısında **Elle Fiyat Gir** ile bu cihazda sonraki güncellemeye kadar geçerli bir fiyat girebilirsin.
+
+### Geçmiş Yatırımları İçe Aktarma
+
+**Ayarlar → Finans → Yatırımları İçe Aktar** bölümüne [örnek JSON listesindeki](docs/yatirim-ornek.json) yapıda en fazla 250 işlem yapıştır. Örnekteki tutarlar temsilîdir. **Önizle** ile yeni kayıtları ve atlanan tekrarları kontrol et. **Ekle** ile onayla. Hatalı satırda tüm aktarım durur. Kişisel JSON dosyanı herkese açık depoya koyma.
+
+| Alan | Değer |
+| --- | --- |
+| `market`, `symbol` | `bist` ve `THYAO`, `us` ve `AAPL`, `fx` ve `USD`, `gold` ve `GRA` veya `CEYREKALTIN` gibi |
+| `date`, `time` | `2025-06-10` ve `11:24`. Saat verilmezse `00:00` |
+| `side` | `buy` alış, `sell` satış. Varsayılan işlem alış |
+| `quantity`, `price` | Miktar ve birim fiyat. Fizikî altınlarda gram dışındaki miktarlar tam adet |
+| `fee`, `fx` | Komisyon isteğe bağlıdır. ABD hisselerinde fiyat ve komisyon USD, zorunlu `fx` değeri işlem anındaki USD/TL kurudur |
+| `ref`, `note` | İsteğe bağlı benzersiz işlem referansı ve not. Aynı dakika içinde aynı tutardaki farklı işlemler için ayrı referanslar kullan |
+
+### Seans Bildirimleri
+
+**Ayarlar → Finans → Seans Bildirimleri** ekranında iki piyasanın açılış ve kapanışlarını bağımsız seçebilirsin. Başlangıçta dört seçenek de kapalıdır. Eşitleme sonrasında seçili piyasada açık pozisyon varsa bot o piyasanın özetini yollar. Seans başında görünen son fiyat önceki güne ait olabilir. Telegram’da `/portfoy` komutuyla dilediğin zaman tüm açık pozisyonların özetini isteyebilirsin. Tek Telegram sorgusunda ilk 36 varlığa kadar fiyat alınır ve ilk 24 satır gösterilir. Kapsam dışında kalanlar varsa özet bunları belirtir.
+
+[Borsa İstanbul işlem saatlerinde](https://www.borsaistanbul.com/files/pay-piyasasi-proseduru.pdf#page=154) sürekli işlem başlangıcı ve seans sonu kullanılır. [Borsa İstanbul tatil takvimi](https://www.borsaistanbul.com/files/duyuru-54724-TR.pdf#page=7) 2027 sonuna, [NYSE takvimi](https://www.nyse.com/trade/hours-calendars) 2028 sonuna kadar tanımlıdır. New York yaz saati ve İstanbul’daki tarih değişimi dikkate alınır. Daha sonraki yıllarda hafta içi olağan saatler kullanılır. Yıllık tatil listeleri ve yarım günler `web/js/sessions.js` içinde güncellenir.
+
 ## Faturalar ve Abonelikler
 
 **Bütçe → Faturalar** bölümünde 32 ödeme türü arasından seçim yapabilir veya **Cümleyle Ekle** düğmesiyle bir taslak hazırlayabilirsin. Örneğin “Elektrik faturası her ayın 28’i ile 5’i arası, 452,30 TL” yaz. Aynı türden birden fazla faturaya farklı adlar verebilirsin.
@@ -102,7 +137,7 @@ Telegram’a bağlandıktan ve planı eşitledikten sonra uygulama kapalıyken d
 
 ## Otomatik Kategori ve İşlem Simgeleri
 
-Uygulama, Telegram ve Siri aynı Türkçe eşleştirme kurallarını kullanır. Önce açıkça belirttiğin kategori, sonra ürün veya hizmet, ardından mağaza adı dikkate alınır. İşlem simgeleri ayrıntıyı gösterir. Tutarlar bütçede ve raporlarda ana kategoriye bir kez eklenir.
+Uygulama, Telegram ve Siri aynı Türkçe eşleştirme kurallarını kullanır. Önce açıkça belirttiğin kategori, sonra aynı açıklama için kaydettiğin son tercih, ardından ürün veya hizmet ve mağaza adı dikkate alınır. **Ayarlar → Öğrenilen Kategoriler** ekranında son 500 tercihi görebilirsin. **Unut** ile bir tercihi kaldırdığında eski harcamaların değişmez. Kategorisiz, gelir, alacak ve bağlı fatura ödemeleri için tercih oluşturulmaz. İşlem simgeleri ayrıntıyı gösterir. Tutarlar bütçede ve raporlarda ana kategoriye bir kez eklenir.
 
 | Örnek | Kategori | Simge |
 | --- | --- | --- |
@@ -157,9 +192,12 @@ Bir harcama kesinleşince bot, işlemi ve o kayıt için geçerli limitleri öze
 > **Market Limitleri**<br>
 > Aylık · 3.600,00 TL · 3.354,50 TL kaldı
 
+**Değiştir** düğmesine dokunup yeni tutarı yaz. **Kategoriyi Düzenle** ile bir kategori seç veya adını yaz. **Yeni Kategori** ile yeni adı onaylayabilirsin. Düzenleme isteği on dakika geçerlidir. **Vazgeç** ile değişikliği iptal edebilirsin. **Tamamlandı** düğmeleri kapatır. Ödeme ve tahsilat işlemleri için ilgili kartlarda **Ödedim** veya **Tahsil Ettim** kullanılır.
+
 | Yazdığın mesaj | Botun yanıtı |
 | --- | --- |
 | `/limit hafta`, `/limit ay`, `/limit maas` | Dönemin harcaması, limiti ve kalanı |
+| `/portfoy` | Açık pozisyonların piyasa değeri, maliyeti ve getirisi |
 | `/alacaklar` | Açık alacaklar ve toplamları |
 | `/rapor` | Ayrıntılı PDF için dönem seçimi |
 | `/rapor hafta`, `/rapor geçen hafta` | Hafta başından bu yana veya geçen haftanın tamamı |

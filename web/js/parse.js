@@ -1,4 +1,4 @@
-import { add, cats, cleanText, fold, now, parseMoney, label } from './domain.js';
+import { add, cats, cleanText, fold, now, parseMoney, label, remembered } from './domain.js';
 import { classify, merchantName } from './classify.js';
 
 const markers = new Set([
@@ -54,6 +54,8 @@ export const hasCategoryMarker = (words) =>
   words.some((w) => markers.has(fold(w)) || afterName.has(fold(w)));
 
 export function categoryOf(s, prefs) {
+  const saved = remembered(s, prefs);
+  if (saved) return saved;
   const x = fold(s);
   const custom = Object.entries(prefs.custom || {}).sort((a, b) => b[1][0].length - a[1][0].length);
   const direct = Object.entries(cats(prefs)).find(([, v]) => fold(v[0]) === x);

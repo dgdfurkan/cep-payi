@@ -1,3 +1,5 @@
+import { investmentOps, applyInvestment } from './invest.js';
+import { sessions } from './sessions.js';
 import { applyBill, linkedBill } from './bills.js';
 import { SYMBOLS, COLORS, suggestIcon } from './symbols.js';
 // Tutarlar kuruş, günler İstanbul saatine göre YYYY-MM-DD olarak saklanır.
@@ -20,6 +22,7 @@ export const CATEGORIES = {
 export const UID = () => crypto.randomUUID().replaceAll('-', '').slice(0, 24);
 export const initial = () => ({
   entries: [],
+  investments: [],
   bills: [],
   prefs: {
     rev: '',
@@ -32,6 +35,8 @@ export const initial = () => ({
     schedules: [],
     receipt: true,
     siriAuto: true,
+    learned: [],
+    sessions: [],
   },
 });
 export const cats = (p) => ({ ...CATEGORIES, ...p.custom });
@@ -53,6 +58,15 @@ export const fold = (s) =>
     .replaceAll('ı', 'i')
     .replace(/['’]/g, '')
     .trim();
+export const learningKey = (title) =>
+  fold(title)
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+export function remembered(title, prefs) {
+  const key = learningKey(title);
+  const match = key && prefs.learned?.find((rule) => learningKey(rule.title) === key);
+  return match && Object.hasOwn(cats(prefs), match.category) ? match.category : null;
+}
 const formatter = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const money = (k) => formatter.format(k / 100) + ' TL';
 export const amountInput = (k) =>
@@ -249,6 +263,26 @@ export function cleanPrefs(raw, rev) {
       (p.limits[k] ??= {})[period] = amount;
     }
   }
+  p.sessions = Object.keys(sessions).filter(
+    (key) => Array.isArray(raw.sessions) && raw.sessions.includes(key),
+  );
+  p.learned = [];
+  const names = new Set();
+  for (const rule of Array.isArray(raw.learned) ? raw.learned : []) {
+    const title = cleanText(rule?.title),
+      key = learningKey(title);
+    if (
+      !key ||
+      title.length > 64 ||
+      names.has(key) ||
+      typeof rule.category !== 'string' ||
+      !Object.hasOwn(cats(p), rule.category)
+    )
+      continue;
+    names.add(key);
+    p.learned.push({ title, category: rule.category });
+    if (p.learned.length >= 500) break;
+  }
   const rules = raw.schedules ?? [];
   check(Array.isArray(rules) && rules.length <= 64, 'En fazla 64 bildirim planı oluşturabilirsin.');
   for (const rule of rules) {
@@ -349,10 +383,23 @@ export function cleanEntry(e, prefs, rev) {
 // Aynı değişiklik hem çevrimdışı önizlemede hem sunucuda aynı kurallara tabidir.
 export function apply(state, op) {
   check(validId(op.id));
+  if (investmentOps.includes(op.kind)) return applyInvestment(state, op);
   const conflict = 'Bu kayıt başka bir yerde değişti.';
   if (op.kind === 'prefs') {
     check(state.prefs.rev === op.base, conflict);
-    const prefs = cleanPrefs(op.value, op.id);
+    // Eski bir ayar formu diğer cihazda öğrenilen düzeltmeleri ezmemeli.
+    const learned =
+      op.value.seed && !state.prefs.rev
+        ? [...(state.prefs.learned || []), ...(op.value.learned || [])]
+        : state.prefs.learned || [];
+    const prefs = cleanPrefs(
+      {
+        ...state.prefs,
+        ...op.value,
+        learned: learned.filter((r) => learningKey(r.title) !== op.value.forgetKey),
+      },
+      op.id,
+    );
     check(state.entries.every((e) => !expense(e) || Object.hasOwn(cats(prefs), e.category)));
     return { ...state, prefs };
   }
@@ -366,6 +413,19 @@ export function apply(state, op) {
     check(loan(op.value), 'Tahsilatları olan bir alacağı başka bir işlem türüne çeviremezsin.');
   const entries = state.entries.filter((e) => e.id !== op.value.id);
   if (op.kind !== 'remove') entries.unshift(cleanEntry(op.value, state.prefs, op.id));
+  const e = entries[0];
+  if (
+    op.kind !== 'remove' &&
+    expense(e) &&
+    (op.value.learn === true || (prev && expense(prev) && prev.category !== e.category))
+  ) {
+    const key = learningKey(e.title);
+    if (key && !['harcama', 'islem'].includes(key)) {
+      const learned = (state.prefs.learned || []).filter((r) => learningKey(r.title) !== key);
+      if (e.category !== 'uncategorized') learned.unshift({ title: e.title, category: e.category });
+      return { ...state, entries, prefs: { ...state.prefs, learned: learned.slice(0, 500) } };
+    }
+  }
   return { ...state, entries };
 }
 export function operation(kind, value, id = UID()) {

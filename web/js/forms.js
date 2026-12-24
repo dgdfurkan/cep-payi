@@ -194,6 +194,7 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
     };
   let mode = entry ? (SPECIAL[entry.category] ? entry.category : 'expense') : kind;
   let code = SPECIAL[initial.category] ? 'uncategorized' : initial.category;
+  let pickedCategory = false;
   let manual = !!(entry || category),
     fixed = !!(entry || category || kind !== 'expense'),
     dirty = false;
@@ -315,6 +316,7 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
     };
   find('.category-field').onclick = () =>
     chooseCategory(code, (k) => {
+      pickedCategory = true;
       manual = true;
       fixed = true;
       code = k;
@@ -459,6 +461,7 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
     const item = {
       ...initial,
       title: name.value.trim(),
+      learn: pickedCategory,
       cents,
       date: date.value,
       time: time.value,

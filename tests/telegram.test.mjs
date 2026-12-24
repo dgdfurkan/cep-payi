@@ -626,3 +626,133 @@ test('Telegram’da sesli ürün tanıma, açık kategori ve tutar düzeltme bir
   }
   assert.equal(db.read().entries.length, 0);
 });
+
+test('İşlem kartı aynı mesajda tutarı ve kategoriyi değiştirir. Eski düğme işleme dokunmaz', async (t) => {
+  const db = book(t),
+    op = operation('add', data);
+  db.commit(op);
+  const notice = jobs(db)[0];
+  const keys = notice.reply_markup.inline_keyboard.flat();
+  assert.deepEqual(
+    keys.map((x) => x.text),
+    ['Tamamlandı', 'Değiştir', 'Kategoriyi Düzenle'],
+  );
+  await db.drain(async () => ({ message_id: 151 }));
+  db.receive(press(1, keys[1].callback_data));
+  db.receive(update(2, '0 TL'));
+  assert.equal(db.read().entries[0].cents, data.cents);
+  db.receive(update(3, '1.456,20 TL'));
+  let item = db.read().entries[0];
+  assert.equal(item.cents, 145620);
+  assert.equal(item.id, op.id);
+  db.receive(press(4, 'tx:remove:' + op.id));
+  assert.equal(db.read().entries.length, 1);
+  db.receive(press(5, 'tx:cats:' + item.rev));
+  const menu = jobs(db).at(-1).reply_markup.inline_keyboard.flat();
+  assert.ok(menu.every((x) => x.callback_data.length <= 64));
+  db.receive(press(6, menu.find((x) => x.text === 'Ev').callback_data));
+  assert.equal(db.read().prefs.learned[0].category, 'ev');
+  item = db.read().entries[0];
+  db.receive(press(7, 'tx:cats:' + item.rev));
+  db.receive(update(8, 'Yemek'));
+  item = db.read().entries[0];
+  assert.equal(item.category, 'yemek');
+  assert.equal(db.read().prefs.learned.length, 1);
+  db.receive(press(9, 'tx:done:' + item.rev));
+  assert.equal(jobs(db).at(-1).reply_markup.inline_keyboard.length, 0);
+  db.commit(operation('edit', { ...item, cents: 15500 }));
+  assert.ok(jobs(db).every((x) => x.edit === 151));
+  db.receive(update(10, 'Migros’ta 95 TL harcadım'));
+  assert.equal(db.get('draft').entry.category, 'yemek');
+});
+test('Taslakta yeni kategori onaylanır. Harcama kaydedilmeden öğrenme gerçekleşmez', (t) => {
+  const db = book(t);
+  db.receive(update(1, 'Migros 111 TL'));
+  const id = db.get('draft').entry.id;
+  db.receive(press(2, 'cat:' + id));
+  db.receive(press(3, 'tx:new:' + id));
+  db.receive(update(4, 'aile desteği'));
+  assert.equal(Object.keys(db.read().prefs.custom).length, 0);
+  db.receive(press(5, 'tx:create:' + id));
+  const cat = db.get('draft').entry.category;
+  assert.equal(db.read().prefs.custom[cat][0], 'Aile desteği');
+  assert.equal(db.read().prefs.learned.length, 0);
+  db.receive(press(6, 'ok:' + id));
+  assert.equal(db.read().prefs.learned[0].category, cat);
+  db.receive(update(7, 'Migros 22 TL'));
+  assert.equal(db.get('draft').entry.category, cat);
+});
+test('Vazgeçme, zaman aşımı ve yeni bir işlem önceki kaydı değiştirmez', (t) => {
+  const db = book(t);
+  const op = operation('add', data);
+  db.commit(op);
+  db.receive(press(1, 'tx:amount:' + op.id));
+  db.receive(update(2, 'vazgeç'));
+  assert.equal(db.get('txEdit'), null);
+  db.receive(press(3, 'tx:amount:' + op.id));
+  db.put('txEdit', { ...db.get('txEdit'), at: 0 });
+  db.receive(update(4, '222 TL'));
+  db.receive(press(5, 'tx:amount:' + op.id));
+  db.receive(update(6, 'A101 300 TL'));
+  assert.equal(db.read().entries[0].cents, data.cents);
+  assert.equal(db.get('draft').entry.title, 'A101');
+  db.receive(press(7, 'tx:del:' + op.id));
+  assert.equal(db.read().entries.length, 1);
+  db.receive(press(8, 'tx:remove:' + op.id));
+  assert.equal(db.read().entries.length, 0);
+});
+test('Tahsilat düğmesi yalnızca alacağı kapatır ve aynı yanıtı iki kez işlemez', (t) => {
+  const db = book(t);
+  const op = operation('add', {
+    ...data,
+    category: 'loan',
+    date: '2025-05-12',
+    payments: [{ date: '2025-05-16', cents: 2000 }],
+  });
+  db.commit(op);
+  db.receive(press(1, 'tx:paid:' + op.id));
+  db.receive(press(2, 'tx:pay:' + op.id));
+  db.receive(press(3, 'tx:pay:' + op.id));
+  const [row] = db.read().entries;
+  assert.equal(row.payments.length, 2);
+  assert.equal(row.payments[1].cents, data.cents - 2000);
+  assert.equal(db.read().prefs.learned.length, 0);
+});
+test('Seans planları tekilleştirilir ve kapatılınca bekleyen iş temizlenir. Satılan hisse bildirim üretmez', (t) => {
+  const db = book(t);
+  const item = {
+    id: '1234567890ab',
+    symbol: 'THYAO',
+    market: 'bist',
+    date: '2025-04-10',
+    quantity: 2,
+    price: 100,
+  };
+  const op = operation('trade-import', { rows: [item] });
+  db.commit(op);
+  db.commit(op);
+  db.commit(operation('trade-import', { rows: [item] }));
+  assert.equal(db.read().investments.length, 1);
+  assert.equal(db.read().entries.length, 0);
+  assert.equal(jobs(db).length, 0);
+  db.commit(
+    operation('prefs', { ...db.read().prefs, sessions: ['bist-open', 'bist-open', 'us-close'] }),
+  );
+  assert.equal(db.run("SELECT * FROM events WHERE id LIKE 'session:%'").length, 2);
+  const due = db.run("SELECT due FROM events WHERE id='session:bist-open'")[0].due;
+  db.tick(due);
+  db.tick(due);
+  assert.deepEqual(
+    jobs(db).map((x) => x.session),
+    ['bist-open'],
+  );
+  db.commit(operation('prefs', { ...db.read().prefs, sessions: [] }));
+  assert.equal(jobs(db).length, 0);
+  assert.equal(db.nextEvent(), null);
+  db.commit(operation('trade', { ...item, id: '1234567890ac', date: '2025-04-11', side: 'sell' }));
+  db.commit(operation('prefs', { ...db.read().prefs, sessions: ['bist-open'] }));
+  db.tick(db.nextEvent());
+  assert.equal(jobs(db).length, 0);
+  db.receive(update(77, '/portfoy'));
+  assert.equal(jobs(db)[0].session, 'all');
+});

@@ -1,3 +1,6 @@
+import { positions, investmentOps } from '../web/js/invest.js';
+import { sessions, nextSession } from '../web/js/sessions.js';
+import { draftCard, transactionButton, transactionText, receiptActions } from './transactions.js';
 import { BillBot } from './billbot.js';
 import { nextBill, dueBills } from '../web/js/bills.js';
 import {
@@ -7,7 +10,6 @@ import {
   UID,
   cats,
   now,
-  cleanEntry,
   cleanText,
   money,
   remaining,
@@ -17,16 +19,17 @@ import {
 import { detailedRequest } from './report-command.js';
 import { localTime, nextRun, latestDue } from '../web/js/repeat.js';
 import { parseExpense, parseReport } from '../web/js/parse.js';
-import { buttons, draftView, escape, report, summary, scheduledReport } from './reports.js';
+import { buttons, escape, report, summary, scheduledReport } from './reports.js';
 
 export const help =
-  'İşlemi yaz veya sesli mesaj gönder.\n\nDün Migros’ta 245 lira harcadım.\nGelir ek iş 3.000 TL\nAlacak Deniz 1.500 TL\n\nBir kategoriyi görmek için adını yaz. Dönemi ve görünümü de ekleyebilirsin.\n\nMarket\nMarket bu hafta tablo\nBu ay yemek grafiği\n/rapor hafta\n/rapor geçen ay\n/rapor 01.01.2027 15.01.2027\n/limit hafta\n/gelirler\n/odenecek\nElektrik faturası her ayın 10’u ile 15’i arası\n/alacaklar\n/ozet\n/kategoriler';
+  'İşlemi yaz veya sesli mesaj gönder.\n\nDün Migros’ta 245 lira harcadım.\nGelir ek iş 3.000 TL\nAlacak Deniz 1.500 TL\n\nBir kategoriyi görmek için adını yaz. Dönemi ve görünümü de ekleyebilirsin.\n\nMarket\nMarket bu hafta tablo\nBu ay yemek grafiği\n/rapor hafta\n/rapor geçen ay\n/rapor 01.01.2027 15.01.2027\n/limit hafta\n/gelirler\n/odenecek\nElektrik faturası her ayın 10’u ile 15’i arası\n/alacaklar\n/portfoy\n/ozet\n/kategoriler';
 
 export class Ledger {
   constructor(sql, transaction) {
     this.run = (q, ...v) => [...sql.exec(q, ...v)];
     this.tx = transaction;
     this.run('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY,v TEXT NOT NULL)');
+    this.run('CREATE TABLE IF NOT EXISTS trades (id TEXT PRIMARY KEY, data TEXT NOT NULL)');
     this.run('CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY, data TEXT NOT NULL)');
     this.run('CREATE TABLE IF NOT EXISTS seen (id TEXT PRIMARY KEY)');
     this.run('CREATE TABLE IF NOT EXISTS bills (id TEXT PRIMARY KEY, data TEXT NOT NULL)');
@@ -50,6 +53,7 @@ export class Ledger {
   }
   read() {
     return {
+      investments: this.run('SELECT data FROM trades ORDER BY rowid').map((x) => JSON.parse(x.data)),
       prefs: this.get('prefs') || initial().prefs,
       entries: this.run('SELECT data FROM entries ORDER BY rowid DESC').map((x) => JSON.parse(x.data)),
       bills: this.run('SELECT data FROM bills ORDER BY rowid').map((x) => JSON.parse(x.data)),
@@ -76,6 +80,11 @@ export class Ledger {
     return this.run('SELECT min(due) AS t FROM events')[0].t;
   }
   plan(before, after, ts = Date.now()) {
+    for (const key of Object.keys(sessions)) {
+      const on = after.sessions?.includes(key);
+      if (!!on !== !!before.sessions?.includes(key))
+        this.setEvent('session:' + key, on ? nextSession(key, ts) : null);
+    }
     const previous = before.schedules || [],
       current = after.schedules || [];
     for (const old of previous)
@@ -103,7 +112,15 @@ export class Ledger {
       for (const { id, due: when } of due) {
         this.run('DELETE FROM events WHERE id=?', id);
         const [type, key] = id.split(':');
-        if (type === 'rule') {
+        if (type === 'session') {
+          if (!state.prefs.sessions?.includes(key)) continue;
+          this.setEvent(id, nextSession(key, ts));
+          if (
+            ts - when < 1800000 &&
+            positions(state.investments).some((t) => t.quantity && key.startsWith(t.market + '-'))
+          )
+            this.enqueue({ session: key, event: id, when }, ts);
+        } else if (type === 'rule') {
           const r = state.prefs.schedules?.find((r) => r.id === key && r.enabled);
           if (!r) continue;
           const next = nextRun(r, ts);
@@ -148,6 +165,14 @@ export class Ledger {
     if (!this.mark('op:' + op.id)) return;
     const before = this.read(),
       after = apply(before, op);
+    if (investmentOps.includes(op.kind)) {
+      if (op.kind === 'trade-remove') this.run('DELETE FROM trades WHERE id=?', op.value.id);
+      else
+        for (const t of after.investments)
+          if (t.rev === op.id)
+            this.run('INSERT OR REPLACE INTO trades VALUES (?,?)', t.id, JSON.stringify(t));
+      return;
+    }
     if (['bill', 'bill-remove', 'period'].includes(op.kind)) {
       this.bots.afterWrite(before, after, op);
       const b = after.bills.find((b) => b.id === op.value.id);
@@ -165,6 +190,7 @@ export class Ledger {
       this.put('prefs', after.prefs);
       return;
     }
+    if (before.prefs !== after.prefs) this.put('prefs', after.prefs);
     const entry =
       op.kind === 'remove' ? before.entries.find((e) => e.id === op.value.id) : after.entries[0];
     if (op.kind === 'remove') this.run('DELETE FROM entries WHERE id=?', entry.id);
@@ -175,11 +201,14 @@ export class Ledger {
       this.setEvent('item:' + entry.id, alarm ? localTime(alarm.date, alarm.time) : null);
     if ((op.history === true && op.kind === 'add') || (!mid && after.prefs.receipt === false)) return;
     const heading =
-      op.kind === 'remove' ? 'Kayıt geri alındı.' : op.kind === 'edit' ? 'Kayıt güncellendi.' : '';
-    const message = { text: summary(after, entry, heading) };
-    if (mid) message.edit = mid;
-    if (op.kind !== 'remove')
-      message.reply_markup = buttons([['Geri al', 'undo:' + entry.id + ':' + entry.rev]]);
+      op.kind === 'remove' ? 'Kayıt silindi.' : op.kind === 'edit' ? 'Kayıt güncellendi.' : '';
+    const message = {
+      text: summary(after, entry, heading),
+      receipt: entry.id,
+      edit: mid || this.get('receipt:' + entry.id) || undefined,
+    };
+    if (op.kind !== 'remove') message.reply_markup = receiptActions(entry);
+    else this.del('receipt:' + entry.id);
     this.enqueue(message);
   }
   commit(op) {
@@ -195,12 +224,9 @@ export class Ledger {
       const reply = (text) => this.enqueue({ text });
       const draft = this.get('draft');
       const active = draft && Date.now() - draft.at < 86400000 ? draft.entry : null;
-      const saveDraft = (entry, edit = 0) => {
-        const clean = cleanEntry(entry, p, entry.id);
-        this.put('draft', { at: Date.now(), entry: clean });
-        this.enqueue({ ...draftView(state, clean), edit });
-      };
       if (cb) {
+        if (/^(tx|tc|cat|set):/.test(cb.data)) return transactionButton(this, state, cb, active);
+        this.del('txEdit');
         if (/^b(d|e|z|b|add|no):/.test(cb.data)) return this.bots.button(cb);
         const [action, id, value] = String(cb.data || '').split(':');
         const mid = cb.message.message_id;
@@ -230,17 +256,10 @@ export class Ledger {
           this.del('draft');
           return this.enqueue({ edit: mid, text: 'Taslak silindi.' });
         }
-        if (action === 'cat') {
-          const c = Object.entries(cats(p)),
-            rows = [];
-          while (c.length) rows.push(c.splice(0, 2).map(([k, v]) => [v[0], 'set:' + id + ':' + k]));
-          return this.enqueue({ text: 'Kategori Seç', edit: mid, reply_markup: buttons(...rows) });
-        }
-        if (action === 'set' && Object.hasOwn(cats(p), value))
-          return saveDraft({ ...active, category: value }, mid);
         return;
       }
       const text = cleanText(transcript ?? m?.text).slice(0, 500);
+      if (transactionText(this, state, active, text)) return;
       if (m?.voice && !text)
         return reply('Sesini anlayamadım. Yeniden deneyebilir veya harcamanı yazabilirsin.');
       if (/^\/(start|yardim|help)/.test(text)) return reply(help);
@@ -253,6 +272,7 @@ export class Ledger {
         );
       const stamp = now(m?.date ? m.date * 1000 : Date.now());
       const question = fold(text).replace(/^\//, '');
+      if (/^portfoy(um)?$/.test(question)) return this.enqueue({ session: 'all' });
       if (/^alacaklar(im)?$/.test(question)) {
         const open = state.entries.filter((e) => loan(e) && remaining(e) > 0);
         if (!open.length) return reply('Açık alacağın yok.');
@@ -295,7 +315,7 @@ export class Ledger {
         return reply('Açıklamayı 64 karakteri geçmeyecek şekilde kısaltabilir misin?');
       const e = parsed.title ? parsed : { ...active, cents: parsed.cents };
       // Yeni kimlik, eski taslaktaki Kaydet düğmesinin başka bir tutarı onaylamasını önler.
-      saveDraft({ ...e, id: UID() });
+      draftCard(this, state, { ...e, id: UID() }, !parsed.title && active ? draft.mid : 0);
     });
   }
   next() {
@@ -316,6 +336,8 @@ export class Ledger {
       if (!this.run("SELECT 1 FROM jobs WHERE id=? AND status='pending'", job.id).length) continue;
       const spec = JSON.parse(job.data);
       let msg = spec.bill ? this.bots.prepare(spec, ts) : spec;
+      if (spec.session && spec.when && ts - spec.when >= 1800000) msg = null;
+      if (spec.receipt && msg && !msg.edit) msg.edit = this.get('receipt:' + spec.receipt) || undefined;
       if (spec.amount && this.get('billAmount')?.bill !== spec.amount.bill) msg = null;
       if (!msg) {
         this.run('DELETE FROM jobs WHERE id=?', job.id);
@@ -325,6 +347,11 @@ export class Ledger {
         const result = await send(msg);
         this.tx(() => {
           this.run('DELETE FROM jobs WHERE id=?', job.id);
+          if (spec.receipt && result?.message_id && spec.reply_markup)
+            this.put('receipt:' + spec.receipt, result.message_id);
+          const draft = spec.draft && this.get('draft');
+          if (draft && draft.entry.id === spec.draft && result?.message_id)
+            this.put('draft', { ...draft, mid: result.message_id });
           this.bots.delivered(spec, msg, result, ts);
           if (!spec.erase) this.put('sent', { at: Date.now(), mid: result?.message_id || null });
         });
@@ -343,6 +370,7 @@ export class Ledger {
           continue;
         }
         if (!billJob && msg.edit && e.code === 400) {
+          if (spec.receipt) this.del('receipt:' + spec.receipt);
           delete msg.edit;
           this.run('UPDATE jobs SET data=? WHERE id=?', JSON.stringify(msg), job.id);
         } else if (msg.pdf && (e.code === 400 || e.code === 413)) {

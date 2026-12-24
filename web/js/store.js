@@ -29,6 +29,7 @@ export async function openStore(paint) {
   });
   await change((r) => {
     r.state.bills ??= [];
+    r.state.investments ??= [];
   });
   collectPhotos();
   navigator.storage?.persist?.().catch(() => {});
@@ -102,6 +103,7 @@ async function request(path, data = {}, token = record.token) {
     });
   return result;
 }
+export const marketQuotes = (assets, at) => request('market', { assets, at }, '');
 export async function startLink() {
   const link = await request('link/start');
   await change((r) => {

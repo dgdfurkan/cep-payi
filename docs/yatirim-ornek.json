@@ -1,0 +1,43 @@
+[
+  {
+    "market": "bist",
+    "symbol": "THYAO",
+    "side": "buy",
+    "date": "2025-06-10",
+    "time": "11:24",
+    "quantity": 15,
+    "price": 278.5,
+    "fee": 4.1
+  },
+  {
+    "market": "us",
+    "symbol": "AAPL",
+    "date": "2025-07-01",
+    "time": "17:15",
+    "quantity": 2.5,
+    "price": 199,
+    "fx": 39.85,
+    "fee": 1
+  },
+  {
+    "market": "gold",
+    "symbol": "GRA",
+    "date": "2025-07-16",
+    "quantity": 4,
+    "price": 4285
+  },
+  {
+    "market": "gold",
+    "symbol": "CEYREKALTIN",
+    "date": "2025-08-05",
+    "quantity": 1,
+    "price": 7200
+  },
+  {
+    "market": "fx",
+    "symbol": "USD",
+    "date": "2025-08-11",
+    "quantity": 100,
+    "price": 40.7
+  }
+]

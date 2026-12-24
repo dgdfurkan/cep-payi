@@ -3,6 +3,18 @@ import { icon } from './icons.js';
 import { now, short, monthAt, validDate } from './domain.js';
 
 const glyphs = {
+  market: 'exchange',
+  metal: 'bullion',
+  currency: 'currency',
+  direction: 'repeat',
+  buy: 'income',
+  sell: 'arrow',
+  profit: 'invest',
+  loss: 'plotline',
+  missing: 'clock',
+  closed: 'check',
+  open: 'wallet',
+  performance: 'invest',
   period: 'calendarRange',
   scope: 'tag',
   format: 'report',
