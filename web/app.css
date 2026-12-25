@@ -4890,9 +4890,9 @@ html.dc-open body {
 .iv-donut svg:not(.i) {
   display: block;
   width: 100%;
-  transform: rotate(-90deg);
 }
 .iv-donut span {
+  pointer-events: none;
   position: absolute;
   inset: 0;
   display: flex;
@@ -4930,8 +4930,7 @@ html.dc-open body {
 }
 .iv-top,
 .iv-filters,
-.iv-line,
-.iv-split {
+.iv-line {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -5172,21 +5171,6 @@ html.dc-open body {
   background: var(--seg-on);
   box-shadow: var(--card-shadow);
 }
-.iv-split {
-  gap: 17px;
-  min-height: 134px;
-  justify-content: center;
-}
-.iv-split > div:last-child {
-  flex: 1;
-}
-.iv-dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  margin-right: 5px;
-}
 .iv-line {
   font-size: 12px;
   font-weight: 600;
@@ -5364,9 +5348,6 @@ html.dc-open body {
   .iv-filters .menu-icon {
     display: none;
   }
-  .iv-split .iv-donut {
-    width: 84px;
-  }
   .iv-edit .field-label i {
     display: none;
   }
@@ -5392,7 +5373,7 @@ html.dc-open body {
 }
 @keyframes iv-ring {
   from {
-    transform: rotate(-155deg) scale(0.82);
+    transform: rotate(-65deg) scale(0.82);
     opacity: 0.15;
   }
 }
@@ -6228,5 +6209,358 @@ html.dc-open body {
 @media (prefers-reduced-motion: reduce) {
   .sp-track > i {
     animation: none;
+  }
+}
+
+/* Piyasa ve varlık dağılımı */
+.iv-tabs.with-history {
+  grid-template-columns: 1.22fr 1fr 1fr;
+}
+.iv-break-nav,
+.iv-break-lead,
+.iv-break-nav button,
+.iv-part,
+.iv-h-title,
+.iv-retry,
+.iv-h-read,
+.iv-h-day,
+.iv-h-axis,
+.iv-h-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.iv-break-nav button,
+.iv-retry {
+  color: var(--accent);
+  font-weight: 650;
+  font-size: 12px;
+  min-height: 34px;
+  gap: 3px;
+}
+.iv-break-nav button[data-breakdown='assets'] {
+  margin-left: auto;
+}
+.iv-break-nav .i,
+.iv-part .chev,
+.iv-retry .i {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.iv-break-lead {
+  gap: 18px;
+  padding: 3px 0 12px;
+  justify-content: center;
+}
+.iv-break-lead > div:last-child {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-weight: 650;
+}
+.iv-break-lead strong {
+  display: block;
+  font-size: clamp(15px, 4.9vw, 22px);
+  letter-spacing: -0.03em;
+  margin: 5px 0;
+}
+.iv-break-lead small,
+.iv-part small,
+.iv-part .chev {
+  font-size: 11px;
+  color: var(--label-2);
+  font-weight: 550;
+}
+.iv-break-lead .iv-donut {
+  width: min(33vw, 142px);
+}
+.iv-break-lead svg [data-asset],
+.iv-break-lead svg [data-breakdown] {
+  cursor: pointer;
+  pointer-events: visibleStroke;
+}
+.iv-break-lead svg [data-asset]:active + *,
+.iv-break-lead svg [data-breakdown]:active + * {
+  opacity: 0.7;
+}
+.iv-more-parts summary {
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 650;
+  padding: 12px 4px;
+  cursor: pointer;
+  border-top: 1px solid var(--sep);
+}
+.iv-part {
+  gap: 9px;
+  font-size: 13px;
+  width: 100%;
+  text-align: left;
+  min-height: 56px;
+  border-top: 1px solid var(--sep);
+  padding: 7px 0;
+  overflow-wrap: anywhere;
+}
+.iv-part .asset-mark,
+.iv-part .iv-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+}
+.iv-part::before {
+  content: '';
+  background: var(--slice);
+  width: 4px;
+  height: 30px;
+  border-radius: 3px;
+  flex: none;
+}
+.iv-part small {
+  display: block;
+  margin-top: 2px;
+}
+.iv-weight {
+  text-align: right;
+  margin-left: auto;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.iv-part:active,
+.iv-extremes button:active {
+  background: var(--s-low);
+}
+
+/* İlk alıştan bugüne hisse performansı */
+.iv-history {
+  --profit: #0ba679;
+  --loss: #e44e5a;
+  min-width: 0;
+  padding-top: 7px;
+}
+section.iv-history {
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+  border: 1px solid var(--sep);
+  border-radius: 22px;
+  padding: 16px;
+}
+.iv-h-top,
+.iv-h-axis,
+.iv-h-day {
+  justify-content: space-between;
+}
+.iv-h-title {
+  line-height: 1.2;
+  font-weight: 730;
+  font-size: 15px;
+  letter-spacing: -0.02em;
+}
+.iv-h-title .i {
+  width: 17px;
+  height: 17px;
+  color: var(--accent);
+  flex: none;
+}
+.iv-h-top small,
+.iv-h-axis,
+.iv-h-day,
+.iv-method,
+.iv-h-wait {
+  display: block;
+  font-size: 11px;
+  color: var(--label-2);
+  font-weight: 550;
+  margin-top: 5px;
+}
+.iv-h-axis,
+.iv-h-day {
+  display: flex;
+}
+.iv-h-day span {
+  text-align: right;
+}
+.iv-h-day time {
+  flex: none;
+}
+.iv-h-scope {
+  color: var(--label-2);
+  font-weight: 550;
+  font-size: 11px;
+  padding: 6px 0 0;
+}
+.iv-h-cost {
+  margin-top: 4px;
+}
+.iv-h-wait {
+  background: linear-gradient(135deg, var(--s-low), var(--accent-soft), var(--s-low));
+  border-radius: 15px;
+  height: 171px;
+  display: grid;
+  place-items: center;
+  margin: 12px 0;
+}
+.iv-switch {
+  display: flex;
+  border-radius: 11px;
+  background: var(--s-low);
+  padding: 3px;
+  flex: none;
+}
+.iv-switch button {
+  color: var(--label-2);
+  font-size: 12px;
+  font-weight: 650;
+  border-radius: 9px;
+  height: 31px;
+  min-width: 37px;
+  flex: 1;
+}
+.iv-switch button[aria-pressed='true'] {
+  background: var(--seg-on);
+  color: var(--accent);
+  box-shadow: var(--card-shadow);
+}
+.iv-h-read {
+  margin-top: 15px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.iv-h-read strong {
+  font-size: clamp(20px, 6.4vw, 29px);
+  letter-spacing: -0.035em;
+}
+.iv-h-read span {
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 6px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  border-radius: 7px;
+}
+.iv-curve {
+  margin: 8px 0 0;
+  touch-action: pan-y;
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.iv-curve svg {
+  display: block;
+  width: 100%;
+  height: clamp(130px, 41vw, 205px);
+  overflow: visible;
+}
+.iv-h-axis {
+  font-size: 10px;
+  margin-top: 0;
+}
+.iv-extremes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 10px 0;
+}
+.iv-extremes button {
+  font-size: 10.5px;
+  text-align: left;
+  padding: 7px 10px;
+  color: var(--label-2);
+  font-weight: 600;
+  border: 1px solid var(--sep);
+  border-radius: 12px;
+}
+.iv-extremes button:last-child {
+  text-align: right;
+}
+.iv-extremes b {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.iv-ranges {
+  margin-top: 10px;
+}
+.iv-history .iv-nums {
+  margin-top: 12px;
+}
+.iv-method {
+  border-top: 1px solid var(--sep);
+  padding-top: 6px;
+}
+.iv-method summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--accent);
+  font-weight: 620;
+  line-height: 26px;
+}
+.iv-method p,
+.iv-history p {
+  font-size: 12px;
+  margin: 8px 0 0;
+}
+.iv-history .iv-h-alert,
+.iv-history .iv-h-single {
+  background: var(--s-low);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+@media (max-width: 360px) {
+  .iv-tabs.with-history .i,
+  .iv-h-title .i,
+  .iv-part .chev {
+    display: none;
+  }
+  .iv-h-title {
+    font-size: 13px;
+  }
+  .iv-break-lead {
+    gap: 10px;
+  }
+  .iv-h-read {
+    gap: 5px;
+  }
+  .iv-h-day {
+    font-size: 10px;
+  }
+  .iv-part {
+    gap: 6px;
+    font-size: 12px;
+  }
+  .iv-break-lead .iv-donut {
+    width: 88px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .iv-break-lead .iv-donut svg:not(.i) {
+    animation: iv-appear 0.38s var(--ease);
+  }
+  .iv-curve svg {
+    animation: iv-reveal 0.52s var(--ease);
+  }
+  .iv-h-wait {
+    animation: iv-wait 0.85s ease-in-out alternate infinite;
+  }
+}
+@keyframes iv-appear {
+  from {
+    opacity: 0.25;
+  }
+}
+@keyframes iv-reveal {
+  from {
+    clip-path: inset(0 100% 0 0);
+    opacity: 0.4;
+  }
+  to {
+    clip-path: inset(0);
+    opacity: 1;
+  }
+}
+@keyframes iv-wait {
+  to {
+    opacity: 0.65;
   }
 }

@@ -1,4 +1,4 @@
-const CACHE = 'cep-payi-0.9.2';
+const CACHE = 'cep-payi-0.10.0';
 const prefix = self.registration ? new URL(self.registration.scope).pathname.replace(/\/$/, '') : '';
 const shell = [
   '/',
@@ -19,6 +19,9 @@ const shell = [
   '/js/coinquotes.js',
   '/js/sessions.js',
   '/js/portfolio.js',
+  '/js/allocation.js',
+  '/js/returns.js',
+  '/js/returnsview.js',
   '/js/assetpicker.js',
   '/js/logos.js',
   '/js/tradeform.js',

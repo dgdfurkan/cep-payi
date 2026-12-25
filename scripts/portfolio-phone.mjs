@@ -64,8 +64,13 @@ export async function testRefresh({ p, tap, shot }) {
           });
         }
       }
+      if (resource === 'https://images.financialmodelingprep.com/symbol/AAPL.png') {
+        probe.backup = (probe.backup || 0) + 1;
+        return probe.mode === 'normal' ? new Response(good) : new Response(null, { status: 404 });
+      }
       if (resource === url && options.cache === 'no-store') {
         probe.logos.push(options.credentials);
+        if (probe.mode === 'normal') return new Response(null, { status: 404 });
         if (probe.mode === 'delayed') await new Promise((done) => (probe.releaseLogo = done));
         if (probe.mode === 'broken')
           return new Response('broken', { headers: { 'Content-Type': 'image/png' } });
@@ -81,6 +86,7 @@ export async function testRefresh({ p, tap, shot }) {
   await tap(button);
   await idle();
   assert.match(await detail(), /Fiyat değişmedi\. Logo yenilendi\./);
+  assert.equal(await p.evaluate(() => window.refreshProbe.backup), 1);
   await p.waitForSelector('.iv-top .asset-mark.logo-ready img');
   const first = await source();
   await p.evaluate(() => {

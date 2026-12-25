@@ -48,6 +48,31 @@ export async function testInvest({ p, act, wait, fill, shot, tap, choose }) {
   assert.equal(await total(), '55.055,00 TL');
   await tap('[data-iv=share]');
   await shot('dagilim');
+  await tap('.iv-part[data-breakdown=bist]');
+  assert.match(await p.locator('.iv-parts').innerText(), /THYAO/);
+  assert.equal(await p.locator('.iv-weight b').innerText(), '%100');
+  await tap('button[data-breakdown=assets]');
+  assert.equal(await p.locator('.iv-part').count(), 5);
+  await tap('button[data-breakdown=markets]');
+  await tap('[data-iv=history]');
+  await p.waitForSelector('.iv-curve');
+  await shot('portfoy-gecmis');
+  assert.match(await p.locator('.iv-h-top').innerText(), /2 Hisse/);
+  const curve = p.locator('.iv-curve');
+  const selected = () => p.locator('.iv-h-day time').innerText();
+  assert.equal(await selected(), '5 Ocak 2027');
+  await curve.press('Home');
+  assert.equal(await selected(), '10 Haziran 2025');
+  await curve.press('End');
+  assert.equal(await selected(), '5 Ocak 2027');
+  await tap('[data-h-period="30"]');
+  assert.ok(Number(await curve.getAttribute('aria-valuemax')) < 30);
+  await tap('[data-h-unit=pct]');
+  assert.match(await p.locator('.iv-h-read strong').innerText(), /%/);
+  await tap('.iv-extremes button');
+  await tap('[data-h-period=all]');
+  await tap('[data-h-unit=gain]');
+  await tap('[data-iv=share]');
   await tap('[data-iv=filter]');
   await tap('[data-key="us:AAPL"]');
   await update('right');
@@ -59,6 +84,11 @@ export async function testInvest({ p, act, wait, fill, shot, tap, choose }) {
   await shot('altin-secili');
   await tap('[data-iv=reset]');
   await tap('.iv-list [data-asset="us:AAPL"]');
+  await p.waitForSelector('.iv-curve');
+  assert.equal(
+    await p.locator('.iv-h-read strong').innerText(),
+    await p.locator('.iv-return').evaluate((n) => n.firstChild.textContent.trim()),
+  );
   await shot('abd-hisse');
   await testRefresh({ p, tap, shot });
   await tap('[data-trade]');
@@ -105,6 +135,8 @@ export async function testInvest({ p, act, wait, fill, shot, tap, choose }) {
     const original = window.fetch;
     window.logoProbe = [];
     window.fetch = (url, ...rest) => {
+      if (String(url).includes('/TSTXYZ') && !String(url).includes('M-GOK'))
+        return Promise.resolve(new Response(null, { status: 404 }));
       if (String(url).endsWith('/TSTXYZ.png'))
         return new Promise((resolve) => window.logoProbe.push(resolve));
       return original(url, ...rest);
@@ -214,6 +246,69 @@ export async function testInvest({ p, act, wait, fill, shot, tap, choose }) {
   await update();
   await p.setViewportSize({ width: 320, height: 568 });
   await shot('dar-takvim');
+  await p.setViewportSize({ width: 390, height: 1080 });
+  await act('tab', 'settings');
+  await act('trade-import');
+  const extra = [
+    ['ASELS', 20, 285],
+    ['TRALT', 80, 51],
+    ['DSTKF', 6, 419],
+    ['ARMGD', 40, 61],
+  ].map(([symbol, quantity, price]) => ({
+    symbol,
+    quantity,
+    price,
+    date: '2025-06-10',
+    market: 'bist',
+  }));
+  await fill('.iv-import textarea', JSON.stringify(extra));
+  await tap('[data-iv=preview]');
+  await update('right');
+  await act('tab', 'budget');
+  await act('portfolio');
+  await choose('market', 'bist');
+  await tap('[data-iv=share]');
+  await p.waitForSelector('.iv-part[data-asset="bist:TRALT"]');
+  assert.equal(await p.locator('.iv-part').count(), 6);
+  assert.equal(await p.locator('.iv-part').first().getAttribute('data-asset'), 'bist:ASELS');
+  await wait(700);
+  await shot('bist-dagilim');
+  await tap('button[data-breakdown=markets]');
+  assert.equal(await p.locator('.iv-weight b').innerText(), '%100');
+  const touchSlice = async (selector) => {
+    const point = await p.locator('.iv-donut ' + selector).evaluate((el) => {
+      const p = el.getPointAtLength(el.getTotalLength() / 2).matrixTransform(el.getScreenCTM());
+      return { x: p.x, y: p.y };
+    });
+    await p.touchscreen.tap(point.x, point.y);
+  };
+  await touchSlice('circle[data-breakdown=bist]');
+  await p.waitForSelector('.iv-part[data-asset="bist:THYAO"]');
+  await touchSlice('path[data-asset="bist:THYAO"]');
+  await p.waitForSelector('.iv-curve');
+  await shot('hisse-gecmis');
+  const rect = await curve.boundingBox();
+  await p.touchscreen.tap(rect.x + 10, rect.y + 45);
+  const touched = await selected();
+  assert.notEqual(touched, '5 Ocak 2027');
+  await tap('[data-h-unit=pct]');
+  assert.equal(await selected(), touched);
+  await tap('[data-h-unit=gain]');
+  await tap('[data-fin-back]');
+  await wait(310);
+  assert.equal(await p.locator('.iv-part').count(), 6);
+  await tap('[data-iv=history]');
+  await p.waitForSelector('.iv-curve');
+  assert.match(await p.locator('.iv-h-top').innerText(), /5 Hisse/);
+  await shot('bist-gecmis');
+  await p.setViewportSize({ width: 320, height: 650 });
+  await shot('dar-gecmis');
+  await tap('[data-iv=gain]');
+  await choose('market', 'all');
+  await tap('[data-iv=share]');
+  await tap('[data-breakdown=assets]');
+  await tap('.iv-more-parts summary');
+  assert.ok(await p.locator('.iv-more-parts button').last().isVisible());
   console.log(
     'Portföy, geciken fiyat ve logo, ALTIN.S1, iki kripto piyasası, seans tercihleri ve takvim doğrulandı.',
   );

@@ -1,20 +1,32 @@
 import { cryptoMarket, certificate } from './invest.js';
+const bistArchive =
+  'https://cdn.jsdelivr.net/gh/ahmeterenodaci/Istanbul-Stock-Exchange--BIST--including-symbols-and-logos/logos/';
+const bistExpanded = 'https://cdn.jsdelivr.net/gh/M-GOK/Bist-Logolar@main/logos/';
+const fmp = 'https://images.financialmodelingprep.com/symbol/';
+const usLogos = 'https://logoapi.sh/ticker/';
+// Önceki sürümlerde kullanılan adres önbellek anahtarı olarak kalır.
 export function logoUrl(asset) {
   const { market, symbol } = asset;
   if (!/^[A-Z0-9-]{1,18}$/.test(symbol) || certificate(asset)) return '';
-  if (market === 'bist')
-    return (
-      'https://cdn.jsdelivr.net/gh/ahmeterenodaci/Istanbul-Stock-Exchange--BIST--including-symbols-and-logos/logos/' +
-      symbol +
-      '.png'
-    );
-  if (market === 'us') return 'https://logoapi.sh/ticker/' + symbol + '.png';
+  if (market === 'bist') return bistArchive + symbol + '.png';
+  if (market === 'us') return usLogos + symbol + '.png';
   if (cryptoMarket(market) && symbol === 'XRP')
     return 'https://cdn.jsdelivr.net/npm/cryptocurrency-icons@0.18.1/128/color/xrp.png';
   if (cryptoMarket(market)) return 'https://logoapi.sh/crypto/' + symbol + '.png';
   return '';
 }
 
+// Piyasalar arasında aynı sembole sahip farklı şirketleri karıştırma.
+export function logoSources(url) {
+  const symbol = /\/([A-Z0-9-]{1,18})\.png$/.exec(url)?.[1];
+  if (!symbol) return [url];
+  if (url.startsWith(bistArchive)) {
+    const file = symbol + (symbol === 'DMLKT' ? '.PNG' : '.png');
+    return [bistExpanded + file, url, fmp + symbol + '.IS.png'];
+  }
+  if (url.startsWith(usLogos)) return [url, fmp + symbol + '.png'];
+  return [url];
+}
 const cacheName = 'cp-symbols-v1';
 const maxAge = 7 * 86400000;
 const active = new Map(),
@@ -103,30 +115,35 @@ async function retrieve(url, force) {
       }
     } catch {}
   }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5500);
-  try {
-    const response = await fetch(url, {
-      credentials: 'omit',
-      referrerPolicy: 'no-referrer',
-      mode: 'cors',
-      cache: force ? 'no-store' : 'default',
-      priority: 'low',
-      signal: controller.signal,
-    });
-    if (!response.ok) throw Error();
-    const blob = await response.blob();
-    const img = await decode(blob);
-    const at = Date.now();
-    remember(url, img, at + maxAge);
-    await persist(store, url, blob, at).catch(() => {});
-    return 'updated';
-  } catch {
-    remember(url, prior || null, Date.now() + 120000);
-    return prior ? 'kept' : 'missing';
-  } finally {
-    clearTimeout(timer);
+  const sources = logoSources(url);
+  for (const source of sources) {
+    if (navigator.onLine === false) break;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), sources.length > 1 ? 3200 : 5500);
+    try {
+      const response = await fetch(source, {
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        mode: 'cors',
+        cache: force ? 'no-store' : 'default',
+        priority: 'low',
+        signal: controller.signal,
+      });
+      if (!response.ok) continue;
+      const blob = await response.blob();
+      const img = await decode(blob);
+      const at = Date.now();
+      remember(url, img, at + maxAge);
+      await persist(store, url, blob, at).catch(() => {});
+      return 'updated';
+    } catch {
+      // Süre aşımı ve geçersiz resim de sonraki kaynağa geçer.
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  remember(url, prior || null, Date.now() + 120000);
+  return prior ? 'kept' : 'missing';
 }
 function load(url, force = false) {
   if (active.has(url)) return active.get(url);

@@ -20,7 +20,7 @@ const server = createServer(async (req, res) => {
     if (req.url === '/api/market' && process.argv.includes('--invest')) {
       let body = '';
       for await (const chunk of req) body += chunk;
-      const { assets, catalog } = JSON.parse(body),
+      const { assets, catalog, history } = JSON.parse(body),
         prices = {};
       if (catalog) {
         res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -37,6 +37,9 @@ const server = createServer(async (req, res) => {
         BTC: 50000,
         USDT: 42,
         ASELS: 320,
+        ARMGD: 58,
+        TRALT: 48,
+        DSTKF: 410,
         THYAO: 312,
         AAPL: 165,
         GRA: 5100,
@@ -44,6 +47,30 @@ const server = createServer(async (req, res) => {
         USD: 42,
         EUR: 50,
       };
+      if (history) {
+        assert.deepEqual(Object.keys(history).sort(), ['market', 'symbol', 'year']);
+        const { market, symbol, year } = history;
+        const closes = [];
+        for (let d = Date.UTC(year, 0, 1); d <= Date.UTC(2027, 0, 5); d += 86400000) {
+          const dt = new Date(d);
+          if ([0, 6].includes(dt.getUTCDay())) continue;
+          const n = (d - Date.UTC(2025, 5, 10)) / 86400000;
+          const k = n * 0.001 + symbol.length;
+          const factor =
+            0.85 +
+            0.00024 * n +
+            0.09 * Math.sin(n * 0.024 + k) +
+            0.02 * Math.cos(n * 0.21) +
+            0.041 * Math.sin(n * 1.31) * Math.sin(n * 2.8);
+          closes.push([
+            dt.toISOString().slice(0, 10),
+            values[symbol] * (symbol === 'USD' ? 0.95 + n * 0.00008 : factor),
+          ]);
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ history: { key: market + ':' + symbol, closes, splits: [] } }));
+        return;
+      }
       if (assets[0]?.symbol === 'THYAO' && assets.length === 1)
         await new Promise((ok) => setTimeout(ok, 1250));
       for (const a of assets)

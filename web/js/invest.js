@@ -216,6 +216,34 @@ export const tradeKey = (t) =>
 export const ordered = (a, b) =>
   (a.date + a.time).localeCompare(b.date + b.time) ||
   (a.side === b.side ? 0 : a.side === 'buy' ? -1 : 1);
+// Portföy ve tarihsel hesap aynı işlem defterini, komisyonu ve kuruş yuvarlamasını kullanır.
+export function applyTrade(a, t) {
+  const buy = t.side === 'buy',
+    amount = t.quantity * t.price + (buy ? t.fee : -t.fee),
+    total = tradeCents(t);
+  if (buy) {
+    a.cost += total;
+    a.native += amount;
+    a.quantity = Number(fixed(a.quantity) + fixed(t.quantity)) / 1e8;
+  } else {
+    check(
+      t.quantity <= a.quantity,
+      assetName(t) + ' için ' + t.date + ' tarihindeki satış miktarı eldeki miktarı aşıyor.',
+    );
+    const ratio = t.quantity / a.quantity,
+      removed = rounded(BigInt(a.cost) * fixed(t.quantity), fixed(a.quantity));
+    a.native *= 1 - ratio;
+    a.cost -= removed;
+    a.realized += total - removed;
+    a.quantity = Number(fixed(a.quantity) - fixed(t.quantity)) / 1e8;
+  }
+  check(
+    Number.isSafeInteger(a.cost) && Number.isSafeInteger(a.realized),
+    'Portföy tutarı sınırı aşıldı.',
+  );
+
+  return total;
+}
 export function positions(trades, prices = {}) {
   const map = new Map();
   for (const t of [...trades].sort(ordered)) {
@@ -231,30 +259,8 @@ export function positions(trades, prices = {}) {
         realized: 0,
         rows: [],
       });
-    const a = map.get(key),
-      buy = t.side === 'buy',
-      amount = t.quantity * t.price + (buy ? t.fee : -t.fee),
-      total = tradeCents(t);
-    if (buy) {
-      a.cost += total;
-      a.native += amount;
-      a.quantity = Number(fixed(a.quantity) + fixed(t.quantity)) / 1e8;
-    } else {
-      check(
-        t.quantity <= a.quantity,
-        assetName(t) + ' için ' + t.date + ' tarihindeki satış miktarı eldeki miktarı aşıyor.',
-      );
-      const ratio = t.quantity / a.quantity,
-        removed = rounded(BigInt(a.cost) * fixed(t.quantity), fixed(a.quantity));
-      a.native *= 1 - ratio;
-      a.cost -= removed;
-      a.realized += total - removed;
-      a.quantity = Number(fixed(a.quantity) - fixed(t.quantity)) / 1e8;
-    }
-    check(
-      Number.isSafeInteger(a.cost) && Number.isSafeInteger(a.realized),
-      'Portföy tutarı sınırı aşıldı.',
-    );
+    const a = map.get(key);
+    applyTrade(a, t);
     if (t.name) a.name = t.name;
     a.rows.unshift(t);
   }

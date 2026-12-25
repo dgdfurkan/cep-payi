@@ -12,7 +12,7 @@ for (const name of ['app.css', 'manifest.webmanifest', 'sw.js', 'icons', 'fonts'
 const headers =
   '<meta name="cep-api" content="' +
   origin +
-  "\"><meta name=\"referrer\" content=\"no-referrer\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; img-src 'self' blob: https://cdn.jsdelivr.net https://logoapi.sh; style-src 'self' 'unsafe-inline'; connect-src 'self' https://cdn.jsdelivr.net https://logoapi.sh https://api.binance.me https://data-api.binance.vision " +
+  "\"><meta name=\"referrer\" content=\"no-referrer\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; img-src 'self' blob: https://cdn.jsdelivr.net https://logoapi.sh; style-src 'self' 'unsafe-inline'; connect-src 'self' https://images.financialmodelingprep.com https://cdn.jsdelivr.net https://logoapi.sh https://api.binance.me https://data-api.binance.vision " +
   origin +
   "; base-uri 'none'; form-action 'self'\">";
 const page = readFileSync('web/index.html', 'utf8').replace('<head>', '<head>\n' + headers);

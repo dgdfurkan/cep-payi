@@ -51,6 +51,11 @@ const createWorker = (configured) =>
                     regularMarketTime: 1748957400,
                     regularMarketPrice: 130,
                   },
+                  timestamp: [
+                    Date.parse('2025-06-02T06:30Z') / 1000,
+                    Date.parse('2025-06-03T06:30Z') / 1000,
+                  ],
+                  indicators: { quote: [{ close: [123.25, 130] }] },
                 },
               ],
             },
@@ -396,6 +401,17 @@ try {
   await post('/api/market', { assets: [{ market: 'us', symbol: 'invalid!' }] }, '', 400);
   const quotes = await post('/api/market', { assets: [sample] });
   assert.equal(quotes.prices['bist:THYAO'].price, 130);
+  await post('/api/market', { history: { ...sample, year: 1999 } }, '', 400);
+  const daily = await post('/api/market', { history: { ...sample, year: 2025 } });
+  assert.deepEqual(daily.history, {
+    key: 'bist:THYAO',
+    closes: [
+      ['2025-06-02', 123.25],
+      ['2025-06-03', 130],
+    ],
+    splits: [],
+  });
+  console.log('Geçmiş sorgusunda piyasa kodu, yıl sınırı ve günlük fiyatlar doğrulandı.');
   const inv = operation('trade', { ...sample, id: UID(), date: '2025-01-03', quantity: 2, price: 100 });
   const before = (await api('sync')).state.entries.length;
   await api('sync', { op: inv });

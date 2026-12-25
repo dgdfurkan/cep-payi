@@ -25,15 +25,9 @@ import {
   unit,
 } from './invest.js';
 import { sessions, nextSession } from './sessions.js';
-
-const hues = {
-  binance: '#e08a33',
-  binancetr: '#ca5487',
-  bist: '#15b88b',
-  us: '#648cfd',
-  gold: '#ecad40',
-  fx: '#b286ef',
-};
+import { allocationView, miniRing, hues } from './allocation.js';
+import { isStock } from './returns.js';
+import { showHistory } from './returnsview.js';
 const num = (n, places = 6) => n.toLocaleString('tr-TR', { maximumFractionDigits: places });
 const pct = (n) => (n == null ? '' : (n > 0 ? '+' : n < 0 ? '−' : '') + '%' + num(Math.abs(n), 2));
 const sign = (n) => (n > 0 ? '+' : '') + money(n);
@@ -174,28 +168,6 @@ function priceResult(changes, row) {
     text: [notes[price] || 'Fiyat kontrol edildi.', rateNote[rate]].filter(Boolean).join(' '),
   };
 }
-function ring(rows, mini = false) {
-  const t = totals(rows),
-    values = Object.entries(markets)
-      .map(([key, name]) => ({
-        key,
-        name,
-        value: rows.reduce((s, r) => s + (r.market === key ? r.value || 0 : 0), 0),
-      }))
-      .filter((r) => r.value);
-  let offset = 0;
-  const arcs = values
-    .map(({ key, value }) => {
-      const start = offset,
-        portion = (value / t.value) * 100;
-      offset += portion;
-      return `<circle pathLength="100" cx="60" cy="60" r="51" stroke="${hues[key]}" stroke-dasharray="${Math.max(0.01, portion - (values.length === 1 ? 0 : Math.min(0.85, portion / 4)))} 100" stroke-dashoffset="-${start}"/>`;
-    })
-    .join('');
-  const graphic = `<div class="iv-donut" aria-hidden="true"><svg viewBox="0 0 120 120" fill="none" stroke-width="13"><circle cx="60" cy="60" r="51" stroke="currentColor" opacity=".1"/>${arcs}</svg><span>${mini ? icon('invest') : `<b>${t.priced}</b>Varlık`}</span></div>`;
-  if (mini) return graphic;
-  return `<div class="iv-split">${graphic}<div>${values.map((r) => line(`<i class="iv-dot" style="background:${hues[r.key]}"></i>${r.name}`, '%' + num((r.value / t.value) * 100, 1))).join('')}</div></div>`;
-}
 function bars(rows) {
   const data = rows.filter((r) => r.gain != null && r.quantity);
   const max = Math.max(...data.map((r) => Math.abs(r.gain)), 1);
@@ -207,7 +179,7 @@ export function portfolioCard() {
   return `<button class="iv-card" data-act="portfolio"><span><small>${icon('invest')}Finans · Portföyüm ${icon('chevR')}</small>
  <strong>${t.priced ? money(t.value) : rows.length ? money(t.allCost) : 'Yatırımlarım'}</strong>
  <span>${t.priced ? sign(t.gain) + ' · ' + pct(t.pct) + (t.missing ? ' · Kısmi' : '') : rows.length ? 'Toplam Maliyet · ' + (loading ? 'Güncelleniyor' : 'Fiyat bekleniyor') : trades().length ? 'İşlem geçmişini gör' : 'Hisse, kripto para, altın veya döviz ekle'}</span>
- </span>${ring(rows, true)}</button>`;
+ </span>${miniRing(rows)}</button>`;
 }
 function lastStamp(rows) {
   const times = rows
@@ -240,6 +212,8 @@ export function portfolio(main, exit) {
   let key = '',
     portfolioScroll = 0;
   const pageId = UID();
+  const historyPrefs = { period: 'all', unit: 'gain' };
+  let breakdown = 'auto';
   const refreshes = new Map();
   const push = () => history.pushState({ finance: pageId, key }, '');
   const back = () => history.back();
@@ -336,6 +310,7 @@ export function portfolio(main, exit) {
     $('.finance-bar h1', main).textContent = current ? assetName(current) : 'Finans';
     if (current) {
       positionView(sh, current, refreshes.get(key));
+      if (isStock(current)) showHistory($('[data-history]', sh.body), [current], historyPrefs);
       logos(sh.body);
       return;
     }
@@ -358,6 +333,9 @@ export function portfolio(main, exit) {
       order.direction,
     );
     const t = totals(rows);
+    const hasStocks = rows.some(isStock);
+    const view = chart === 'history' && !hasStocks ? 'gain' : chart;
+    const showPast = hasStocks && (view === 'history' || rows.every((r) => !r.quantity));
     const filtered = market !== 'all' || scope !== 'all' || hidden.size;
     const kinds = { all: 'Tümü', ...markets },
       status = {
@@ -385,10 +363,13 @@ export function portfolio(main, exit) {
     ${alert}
     ${
       t.priced
-        ? `<div class="iv-tabs"><button data-iv="gain" aria-pressed="${chart === 'gain'}">${icon('plotbar')}Kâr / Zarar</button><button data-iv="share" aria-pressed="${chart === 'share'}">${icon('plotring')}Dağılım</button></div>
-    ${chart === 'gain' ? bars(rows) : ring(rows)}`
-        : ''
+        ? `<div class="iv-tabs${hasStocks ? ' with-history' : ''}"><button data-iv="gain" aria-pressed="${view === 'gain'}">${icon('plotbar')}Kâr / Zarar</button><button data-iv="share" aria-pressed="${view === 'share'}">${icon('plotring')}Dağılım</button>${hasStocks ? `<button data-iv="history" aria-pressed="${view === 'history'}">${icon('plotline')}Geçmiş</button>` : ''}</div>
+    ${view === 'gain' ? bars(rows) : view === 'share' ? allocationView(rows, breakdown) : ''}`
+        : hasStocks && !showPast
+          ? `<button class="iv-retry" data-iv="history">${icon('plotline')}Hisse Geçmişini Göster</button>`
+          : ''
     }
+    ${showPast ? '<div class="iv-history" data-history></div>' : ''}
    </section>
    <p class="iv-stamp" role="status">${rows.some((x) => x.q?.indicative || x.fx?.indicative) ? 'Kripto para fiyatlarında CoinGecko verileri kullanıldı. ' : ''}${loading ? 'Fiyatlar güncelleniyor…' : (priceFailed(rows) ? 'Bazı fiyatlar yenilenemedi. ' : '') + lastStamp(rows)}</p>
    ${orderControls(rows.length, order)}
@@ -396,15 +377,17 @@ export function portfolio(main, exit) {
    ${!rows.length ? '<p>Bu seçime uyan varlık yok.</p>' : ''}
    ${filtered || !rows.length ? '<button class="pill-btn large" data-iv="reset">Tüm Varlıkları Göster</button>' : ''}
    <p>Değerler TL cinsindendir. Kâr ve zarar, eldeki varlıkların komisyon dâhil ortalama maliyetine göre hesaplanır. Satış sonuçları ayrı gösterilir. Fiyatlar gecikmeli olabilir.</p>`
-       : `<section class="iv-empty"><div>${ring([], true)}</div><h3>İlk Yatırımını Ekle</h3><p>Hisselerini, kripto paralarını, altınlarını ve dövizlerini maliyetleriyle takip et. Geçmiş işlemlerini tek seferde içe aktarabilirsin.</p></section>`
+       : `<section class="iv-empty"><div>${miniRing([])}</div><h3>İlk Yatırımını Ekle</h3><p>Hisselerini, kripto paralarını, altınlarını ve dövizlerini maliyetleriyle takip et. Geçmiş işlemlerini tek seferde içe aktarabilirsin.</p></section>`
    }
    <button class="big-btn" data-iv="add">${icon('plus')}Yatırım Ekle</button>
    <button class="pill-btn large" data-iv="import">JSON ile İçe Aktar</button>
    <p>Yatırım işlemleri harcama limitini ve harcama raporlarını etkilemez.</p>
   </div>`;
     logos(sh.body);
+    if (showPast) showHistory($('[data-history]', sh.body), rows, historyPrefs);
   }
   sh.body.onchange = (e) => {
+    if (['market', 'scope'].includes(e.target.dataset.select)) breakdown = 'auto';
     if (e.target.dataset.select === 'market') market = e.target.value;
     if (e.target.dataset.select === 'scope') scope = e.target.value;
     if (e.target.dataset.select === 'assetSort') {
@@ -418,8 +401,14 @@ export function portfolio(main, exit) {
     paint();
   };
   sh.body.onclick = (e) => {
-    const b = e.target.closest('button');
+    const b = e.target.closest('button,[data-breakdown],[data-asset]');
     if (!b) return;
+    if (b.dataset.breakdown) {
+      haptic();
+      breakdown = b.dataset.breakdown;
+      paint();
+      return;
+    }
     if (b.dataset.asset) {
       portfolioScroll = main.scrollTop;
       key = b.dataset.asset;
@@ -444,15 +433,17 @@ export function portfolio(main, exit) {
     if (a === 'refresh') return renew();
     if (a === 'filter')
       return filterList(holdings(), hidden, (items) => {
+        breakdown = 'auto';
         hidden = items;
         paint();
       });
     if (a === 'reset') {
+      breakdown = 'auto';
       hidden.clear();
       scope = 'all';
       market = 'all';
     }
-    if (a === 'gain' || a === 'share') chart = a;
+    if (['gain', 'share', 'history'].includes(a)) chart = a;
     haptic();
     paint();
   };
@@ -508,6 +499,7 @@ function positionView(sh, r, state) {
     ${r.quantity ? line('Toplam Maliyet', money(r.cost)) + line('Ortalama Birim Maliyeti', face(r.avg, r)) + (exchangeFor(r.market) ? line('TL Bazında Ortalama', num(r.avgTL, 8) + ' TL') : '') : ''}
     ${line('Gerçekleşen Kâr / Zarar', sign(r.realized), tone(r.realized))}
     </section>
+    ${isStock(r) ? '<section class="iv-history" data-history></section>' : ''}
     ${
       r.quantity
         ? `<section class="iv-quote">
