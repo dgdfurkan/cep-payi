@@ -335,7 +335,7 @@ function settings() {
  <div class="section-h">Finans</div><div class="group">
  ${row({ ic: 'invest', act: 'portfolio', label: 'Portföyüm' })}
  ${row({ ic: 'download', act: 'trade-import', label: 'Yatırımları İçe Aktar', value: 'JSON' })}
- ${row({ ic: 'bell', act: 'sessions', label: 'Seans Bildirimleri', value: (p.sessions || []).length + ' etkin' })}</div>
+ ${row({ ic: 'bell', act: 'sessions', label: 'Yatırım Raporları', value: (p.sessions || []).length + ' etkin' })}</div>
  <div class="section-h">Kategoriler</div><div class="group">${row({ ic: 'tag', act: 'learned', label: 'Öğrenilen Kategoriler', value: (p.learned || []).length + ' seçim' })}</div>
  <div class="section-h">Sesli Giriş</div><div class="group">${row({ ic: 'voiceWave', act: 'siri', label: 'Siri Kestirmesi', value: c.paired && c.status?.siri ? 'Kod Etkin' : 'Kurulum' })}</div>
  <div class="section-h">Telegram</div>
@@ -356,7 +356,7 @@ function settings() {
  <div class="section-h">Veriler ve Kurulum</div><div class="group">
  ${row({ ic: 'share', label: 'Kayıtları Dışa Aktar', act: 'export', value: 'JSON' })}
  ${row({ ic: 'mobile', label: 'Ana Ekrana Ekleme', act: 'install' })}
- </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.10.0</div>`;
+ </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.11.0</div>`;
 }
 window.addEventListener('quotes', () => {
   if (tab === 'budget') render();

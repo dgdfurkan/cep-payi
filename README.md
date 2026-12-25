@@ -75,11 +75,34 @@ Görsellerde örnek kayıtlar kullanıldı. Uygulama boş başlar. [Harcama tasl
 | `fee`, `fx` | Komisyon isteğe bağlıdır. ABD hisselerinde fiyat ve komisyon USD, zorunlu `fx` değeri işlem anındaki USD/TL kurudur. Binance için birim USDT, `fx` değeri USDT/TL kurudur. Binance TR için birim TL’dir |
 | `ref`, `note` | Her piyasa içinde benzersiz, isteğe bağlı işlem referansı ve not. Aynı dakika içinde aynı tutardaki farklı işlemler için ayrı referanslar kullan |
 
-### Seans Bildirimleri
+### Yatırım Raporları
 
-**Ayarlar → Finans → Seans Bildirimleri** ekranında iki piyasanın açılış ve kapanışlarını bağımsız seçebilirsin. Başlangıçta dört seçenek de kapalıdır. Eşitleme sonrasında seçili piyasada açık pozisyon varsa bot o piyasanın özetini yollar. Seans başında görünen son fiyat önceki güne ait olabilir. Telegram’da `/portfoy` komutuyla dilediğin zaman tüm açık pozisyonların özetini isteyebilirsin. Tek Telegram sorgusunda ilk 36 varlığa kadar fiyat alınır ve ilk 24 satır gösterilir. Kapsam dışında kalanlar varsa özet bunları belirtir.
+**Ayarlar → Finans → Yatırım Raporları** ekranında veya portföydeki zil düğmesinde her piyasa için üç ayrı rapor seçebilirsin. Saat düğmesine dokun, gönderim zamanını ayarla ve **Kaydet** ile onayla. Önceden açık olan seans bildirimleri PDF olarak sürer. Yeni seçenekler başlangıçta kapalıdır. Telegram bağlantısı ve eşitleme sonrasında, seçili piyasada açık pozisyon varsa rapor gönderilir.
 
-[Borsa İstanbul işlem saatlerinde](https://www.borsaistanbul.com/files/pay-piyasasi-proseduru.pdf#page=154) sürekli işlem başlangıcı ve seans sonu kullanılır. [Borsa İstanbul tatil takvimi](https://www.borsaistanbul.com/files/duyuru-54724-TR.pdf#page=7) 2027 sonuna, [NYSE takvimi](https://www.nyse.com/trade/hours-calendars) 2028 sonuna kadar tanımlıdır. New York yaz saati ve İstanbul’daki tarih değişimi dikkate alınır. Daha sonraki yıllarda hafta içi olağan saatler kullanılır. Yıllık tatil listeleri ve yarım günler `web/js/sessions.js` içinde güncellenir.
+| Piyasa | Açılış veya Sabah | Öğle | Kapanış veya Akşam |
+| --- | --- | --- | --- |
+| Borsa İstanbul | 10.15 | 13.00 | 18.25 |
+| ABD Borsaları, New York Saati | 09.45 | 13.00 | 16.15 |
+| Binance, Binance TR, Altın, Döviz | 09.00 | 13.00 | 18.00 |
+
+Tabloda olağan işlem günlerindeki başlangıç ayarları yer alır. ABD satırı dışında saatler İstanbul saatidir. Açılış ve kapanış raporlarında seansla birlikte değişen bir bekleme süresi seçebilirsin. Varsayılan süre 15 dakikadır. Bütün raporlarda sabit bir İstanbul saati de seçebilirsin. Sıradaki gönderim zamanı İstanbul saatiyle gösterilir.
+
+* [Borsa İstanbul işlem saatleri](https://www.borsaistanbul.com/files/pay-piyasasi-proseduru.pdf#page=154) ve [tatil takvimi](https://www.borsaistanbul.com/files/pay-piyasas%C4%B1-2027-y%C4%B1l%C4%B1-tatil-tablosu.pdf) esas alınır. Yarım günlerde varsayılan kapanış raporu 12.55’te gönderilir. Seans bittikten sonraya denk gelen öğle raporu atlanır. Altın, döviz ve iki kripto para borsasının düzenli raporları da Türkiye’deki işlem günlerini izler.
+* [ABD borsalarının işlem takvimi](https://www.nyse.com/trade/hours-calendars) için New York yaz saati ve erken kapanışlar dikkate alınır. Cuma kapanışı İstanbul’da cumartesiye sarkabilir. Türkiye için 2027, ABD için 2028 sonuna kadar tatil ve yarım günler tanımlıdır. Sonraki yıllarda `web/js/sessions.js` güncellenene kadar olağan hafta içi saatleri geçerlidir.
+* **Şimdi Gönder** ile tek piyasanın, **Tüm Portföyü Şimdi Gönder** ile bütün açık pozisyonların PDF’sini dilediğin zaman isteyebilirsin. Telegram’da `/portfoy` tüm portföyü gösterir. `/portfoy bist`, `/portfoy abd`, `/portfoy altın`, `/portfoy döviz`, `/portfoy binance` ve `/portfoy binance tr` yalnızca ilgili piyasayı kapsar. `/portfoy kripto` iki kripto para borsasını birlikte gösterir.
+
+<p>
+  <img src="docs/ekranlar/yatirim-raporlari.png" alt="Piyasa ve saat bazında rapor seçenekleri" width="32%">
+  <img src="docs/ekranlar/rapor-saati.png" alt="Kapanıştan sonra bekleme süresi seçimi" width="32%">
+</p>
+
+#### Rapordaki Tutarları Okuma
+
+PDF, açık pozisyonların tamamını sayfalara böler. Getiri, fiyatı ve gerekli kuru bulunan pozisyonların TL cinsinden toplam kâr veya zararının aynı pozisyonların maliyetine oranıdır. Alış komisyonu maliyete dâhildir. Günlük değişim hisselerde önceki kapanışa, kripto paralarda son 24 saate göre hesaplanır. **Öne Çıkanlar**, en yüksek kârı ve en yüksek yüzdelik artışı ayrı gösterir. Son seansta yükselen ancak hâlâ maliyetinin altında kalan en fazla üç hisse ayrıca belirtilir. Bu bölüm geçmiş fiyat hareketlerini gösterir.
+
+Hisseler için [Yahoo Finance](https://finance.yahoo.com/) verileri toplu ve gerektiğinde tek tek sorgulanır. BIST’te [Mynet Finans](https://finans.mynet.com/borsa/hisseler/) da kullanılır. Veriler gecikebilir. Fiyat kaynağı ve zamanı her satırda görünür. Yeni veri alınamazsa son yedi gün içinde kaydedilmiş bir fiyat kullanılabilir. Kayıtlı veya eski fiyatlar işaretlenir ve öne çıkanlara alınmaz. Fiyat ya da kur bulunamadığında varlık PDF’de kalır, değeri ve maliyeti toplamlara katılmaz. Telegram açıklamasında eksik kodların ilk onu da yer alır.
+
+`npm run example:invest` komutu temsili verilerle [BIST kapanış raporunu](output/pdf/Cep-Payi-Ornek-BIST-Kapanis.pdf) ve [tüm portföy raporunu](output/pdf/Cep-Payi-Ornek-Portfoy.pdf) üretir.
 
 ## Faturalar ve Abonelikler
 
@@ -231,7 +254,7 @@ Bir harcama kesinleşince bot, işlemi ve o kayıt için geçerli limitleri öze
 | Yazdığın mesaj | Botun yanıtı |
 | --- | --- |
 | `/limit hafta`, `/limit ay`, `/limit maas` | Dönemin harcaması, limiti ve kalanı |
-| `/portfoy` | Açık pozisyonların piyasa değeri, maliyeti ve getirisi |
+| `/portfoy` | Tüm açık pozisyonların PDF raporu. Tek piyasa için örneğin `/portfoy bist` |
 | `/alacaklar` | Açık alacaklar ve toplamları |
 | `/rapor` | Ayrıntılı PDF için dönem seçimi |
 | `/rapor hafta`, `/rapor geçen hafta` | Hafta başından bu yana veya geçen haftanın tamamı |
@@ -300,6 +323,7 @@ npx playwright-core install webkit chromium
 npm run test:mobile -- webkit
 npm run test:mobile -- chromium
 npm run test:reports
+npm run test:invest
 npm run test:categories
 ```
 

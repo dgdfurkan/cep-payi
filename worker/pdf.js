@@ -1,5 +1,6 @@
 import { PDFDocument, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
+import { investmentPages } from './invest-pdf.js';
 import { raster } from './raster.js';
 import { itemDetail } from '../web/js/parse.js';
 import { icon } from '../web/js/icons.js';
@@ -66,6 +67,18 @@ export async function reportPdf(r, wasm, ttf) {
       icons.set(key, await doc.embedPng(await raster(svg, wasm)));
     }
     page.drawImage(icons.get(key), { x, y: H - y - size, width: size, height: size });
+  }
+  if (r.finance) {
+    await investmentPages(r, {
+      box,
+      dot,
+      text,
+      glyph,
+      page: () => {
+        page = doc.addPage([W, H]);
+      },
+    });
+    return doc.save({ objectsPerTick: Infinity });
   }
   const head = async () => {
     page = doc.addPage([W, H]);

@@ -419,9 +419,22 @@ try {
   assert.equal(repeated.investments.length, 1);
   assert.equal(repeated.entries.length, before);
   await post(hook, message('/portfoy', 1500), secret);
-  const port = await expectMessage((m) => m.text?.includes('Portföy Özeti'));
-  assert.match(port.text, /260,00 TL/);
-  assert.match(port.text, /%30/);
+  const port = await expectMessage(
+    (m) => m.method === 'sendDocument' && m.caption?.includes('Portföy Özeti'),
+  );
+  assert.match(port.caption, /260,00 TL/);
+  assert.match(port.caption, /%30/);
+  assert.equal(port.png.subarray(0, 5).toString(), '%PDF-');
+  assert.equal(port.mime, 'application/pdf');
+  await post('/api/investment-report', { market: 'bist' }, '', 401);
+  await api('investment-report', { market: 'unknown' }, 400);
+  await api('investment-report', { market: 'bist' });
+  const one = await expectMessage(
+    (m) => m.method === 'sendDocument' && m.caption?.includes('Borsa İstanbul'),
+  );
+  assert.match(one.name, /Cep-Payi-bist-/);
+  await api('investment-report', { market: 'bist' }, 429);
+  console.log('Telegram ve PWA isteklerinde PDF, yetki kontrolü ve yinelenen istek sınaması geçti.');
   const change = operation('add', { ...op.value, title: 'Sabah Kahvesi', category: 'yemek' });
   await api('sync', { op: change });
   const receipt = await expectMessage((m) => m.text?.includes('Sabah Kahvesi'));

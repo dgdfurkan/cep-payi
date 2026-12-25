@@ -1,5 +1,5 @@
 import { positions, investmentOps } from '../web/js/invest.js';
-import { sessions, nextSession } from '../web/js/sessions.js';
+import { sessions, nextReport } from '../web/js/sessions.js';
 import { draftCard, transactionButton, transactionText, receiptActions } from './transactions.js';
 import { BillBot } from './billbot.js';
 import { nextBill, dueBills } from '../web/js/bills.js';
@@ -22,7 +22,7 @@ import { parseExpense, parseReport } from '../web/js/parse.js';
 import { buttons, escape, report, summary, scheduledReport } from './reports.js';
 
 export const help =
-  'İşlemi yaz veya sesli mesaj gönder.\n\nDün Migros’ta 245 lira harcadım.\nGelir ek iş 3.000 TL\nAlacak Deniz 1.500 TL\n\nBir kategoriyi görmek için adını yaz. Dönemi ve görünümü de ekleyebilirsin.\n\nMarket\nMarket bu hafta tablo\nBu ay yemek grafiği\n/rapor hafta\n/rapor geçen ay\n/rapor 01.01.2027 15.01.2027\n/limit hafta\n/gelirler\n/odenecek\nElektrik faturası her ayın 10’u ile 15’i arası\n/alacaklar\n/portfoy\n/ozet\n/kategoriler';
+  'İşlemi yaz veya sesli mesaj gönder.\n\nDün Migros’ta 245 lira harcadım.\nGelir ek iş 3.000 TL\nAlacak Deniz 1.500 TL\n\nBir kategoriyi görmek için adını yaz. Dönemi ve görünümü de ekleyebilirsin.\n\nMarket\nMarket bu hafta tablo\nBu ay yemek grafiği\n/rapor hafta\n/rapor geçen ay\n/rapor 01.01.2027 15.01.2027\n/limit hafta\n/gelirler\n/odenecek\nElektrik faturası her ayın 10’u ile 15’i arası\n/alacaklar\n/portfoy\n/portfoy bist\n/portfoy abd\n/portfoy altın\n/portfoy döviz\n/portfoy binance\n/portfoy binance tr\n/ozet\n/kategoriler';
 
 export class Ledger {
   constructor(sql, transaction) {
@@ -82,8 +82,11 @@ export class Ledger {
   plan(before, after, ts = Date.now()) {
     for (const key of Object.keys(sessions)) {
       const on = after.sessions?.includes(key);
-      if (!!on !== !!before.sessions?.includes(key))
-        this.setEvent('session:' + key, on ? nextSession(key, ts) : null);
+      if (
+        !!on !== !!before.sessions?.includes(key) ||
+        (on && before.sessionTimes?.[key] !== after.sessionTimes?.[key])
+      )
+        this.setEvent('session:' + key, on ? nextReport(key, ts, after.sessionTimes) : null);
     }
     const previous = before.schedules || [],
       current = after.schedules || [];
@@ -109,17 +112,29 @@ export class Ledger {
       const due = this.run('SELECT * FROM events WHERE due<=? ORDER BY due,id LIMIT 32', ts);
       if (!due.length) return;
       const state = this.read();
+      const sentSlots = new Set();
       for (const { id, due: when } of due) {
         this.run('DELETE FROM events WHERE id=?', id);
         const [type, key] = id.split(':');
         if (type === 'session') {
           if (!state.prefs.sessions?.includes(key)) continue;
-          this.setEvent(id, nextSession(key, ts));
+          // Önceki sürümün tam seans saatine kurduğu alarmı rapor saatine taşı.
+          const intended = nextReport(key, when - 1, state.prefs.sessionTimes);
+          if (intended > ts) {
+            this.setEvent(id, intended);
+            continue;
+          }
+          this.setEvent(id, nextReport(key, ts, state.prefs.sessionTimes));
+          const market = key.split('-')[0],
+            slot = market + ':' + intended;
           if (
-            ts - when < 1800000 &&
-            positions(state.investments).some((t) => t.quantity && key.startsWith(t.market + '-'))
-          )
-            this.enqueue({ session: key, event: id, when }, ts);
+            ts - intended < 1800000 &&
+            !sentSlots.has(slot) &&
+            positions(state.investments).some((t) => t.quantity && t.market === market)
+          ) {
+            this.enqueue({ session: key, event: id, when: intended }, ts);
+            sentSlots.add(slot);
+          }
         } else if (type === 'rule') {
           const r = state.prefs.schedules?.find((r) => r.id === key && r.enabled);
           if (!r) continue;
@@ -272,7 +287,28 @@ export class Ledger {
         );
       const stamp = now(m?.date ? m.date * 1000 : Date.now());
       const question = fold(text).replace(/^\//, '');
-      if (/^portfoy(um)?$/.test(question)) return this.enqueue({ session: 'all' });
+      const portfolio = /^portfoy(?:um)?(?:\s+(.+))?$/.exec(question);
+      if (portfolio) {
+        const target = (portfolio[1] || 'tum').replace(/\s+/g, '');
+        const scopes = {
+          tum: 'all',
+          hepsi: 'all',
+          pdf: 'all',
+          bist: 'bist',
+          abd: 'us',
+          us: 'us',
+          altin: 'gold',
+          doviz: 'fx',
+          binance: 'binance',
+          binancetr: 'binancetr',
+          kripto: 'crypto',
+        };
+        if (!Object.hasOwn(scopes, target))
+          return reply(
+            'Bir piyasa seç. Örneğin /portfoy bist, /portfoy abd, /portfoy altın, /portfoy döviz veya /portfoy kripto yaz.',
+          );
+        return this.enqueue({ session: scopes[target] });
+      }
       if (/^alacaklar(im)?$/.test(question)) {
         const open = state.entries.filter((e) => loan(e) && remaining(e) > 0);
         if (!open.length) return reply('Açık alacağın yok.');

@@ -4,21 +4,20 @@ import {
   markets,
   withRates,
   assetKey,
-  assetName,
   instrument,
   positions,
-  totals,
 } from '../web/js/invest.js';
-import { money, now, validDate } from '../web/js/domain.js';
+import { nextSession } from '../web/js/sessions.js';
+import { now, validDate } from '../web/js/domain.js';
 import { coinQuote } from '../web/js/coinquotes.js';
-import { sessions } from '../web/js/sessions.js';
+import { portfolioData, reportCaption, inScope } from './invest-report.js';
 
 const positive = (n) => Number.isFinite(n) && n > 0;
 async function read(url, ttl, refresh = false) {
   return fetch(url, {
     headers: {
       Accept: 'application/json',
-      'User-Agent': 'CepPayi/0.9 (https://dgdfurkan.github.io/cep-payi/)',
+      'User-Agent': 'CepPayi/0.11 (https://dgdfurkan.github.io/cep-payi/)',
     },
     signal: AbortSignal.timeout(6500),
     ...(refresh
@@ -30,7 +29,19 @@ async function read(url, ttl, refresh = false) {
 }
 // Sertifika ayrı bir enstrümandır. Gram altın fiyatından türetilmez.
 export function certificateQuote(html) {
-  if (!/<h1[^>]*>[^<]*\bALTINS1\b[^<]*<\/h1>/i.test(html)) return;
+  return mynetQuote(html, 'ALTINS1');
+}
+export function mynetQuote(html, code) {
+  if (!/^[A-Z][A-Z0-9]{1,11}$/.test(code)) return;
+  const title = html.match(/<h1[^>]*>([^<]{1,225})<\/h1>/i)?.[1] || '';
+  if (
+    !title
+      .toUpperCase()
+      .split(/[^A-Z0-9]+/)
+      .includes(code)
+  )
+    return;
+  if (code !== 'ALTINS1' && !title.toUpperCase().includes('(' + code + ')')) return;
   const card = html.match(
     /class="[^"]*\bunit-price\b[^"]*">([\s\S]{1,650}?)Son:\s*(\d{1,2})\s+(\p{L}+)\s+(\d{4})\s+(\d\d:\d\d)/u,
   );
@@ -55,24 +66,94 @@ export function certificateQuote(html) {
   const date = [card[4], String(month).padStart(2, '0'), card[2].padStart(2, '0')].join('-');
   if (!month || !validDate(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(card[5])) return;
   return {
-    price: Number(value.replaceAll('.', '').replace(',', '.')),
+    price: priceFromText(value),
     at: Date.parse(date + 'T' + card[5] + ':00+03:00'),
-    name: 'Darphane Altın Sertifikası',
+    name: code === 'ALTINS1' ? 'Darphane Altın Sertifikası' : title.split('(')[0].trim(),
+    ...change(
+      priceFromText(value),
+      Number(html.match(/Önceki Kapanış Fiyatı<\/span>\s*<span>([0-9.]+)<\/span>/i)?.[1]),
+    ),
     source: 'Mynet Finans · Gecikmeli',
+  };
+}
+const priceFromText = (value) => Number(value.replaceAll('.', '').replace(',', '.'));
+const change = (current, previous) =>
+  positive(previous) && positive(current) ? { previous, dayPct: (current / previous - 1) * 100 } : {};
+const validPrice = (q) =>
+  positive(q?.price) && Number.isSafeInteger(q.at) && q.at > 0 && q.at <= Date.now() + 300000;
+const marketRoot = 'https://finans.mynet.com/borsa/hisseler/';
+async function mynetPage(path, fresh) {
+  try {
+    const res = await fetch(marketRoot + path, {
+      headers: { 'User-Agent': 'CepPayi/0.11 (https://dgdfurkan.github.io/cep-payi/)' },
+      signal: AbortSignal.timeout(3700),
+      ...(fresh ? { cache: 'no-store' } : { cf: { cacheEverything: true, cacheTtl: path ? 60 : 3600 } }),
+    });
+    if (res.ok) return await res.text();
+  } catch {}
+  return '';
+}
+export function listingLinks(html) {
+  const links = new Map();
+  for (const m of html.matchAll(
+    /href="https:\/\/finans\.mynet\.com\/borsa\/hisseler\/([a-z0-9-]{2,165}\/)"[^>]{0,80}title="([A-Z0-9]{2,12})\s/g,
+  )) {
+    if (m[1].startsWith(m[2].toLowerCase() + '-')) links.set(m[2], m[1]);
+  }
+  return links;
+}
+const tickerFor = (a) => a.symbol + (a.market === 'bist' ? '.IS' : '');
+export function stockQuote(asset, result) {
+  const meta = result?.meta;
+  if (
+    meta?.symbol !== tickerFor(asset) ||
+    meta.currency !== (asset.market === 'us' ? 'USD' : 'TRY') ||
+    !['EQUITY', 'ETF'].includes(meta.instrumentType)
+  )
+    return;
+  const price = meta.regularMarketPrice,
+    at = meta.regularMarketTime * 1000;
+  const points = result.timestamp || [],
+    values = result.indicators?.quote?.[0]?.close || [];
+  if (!validPrice({ price, at })) {
+    // Canlı fiyat boşsa en son tarihli gerçek günlük fiyatı ayır.
+    for (let i = points.length - 1; i >= 0; i--) {
+      const q = {
+        price: values[i],
+        at: points[i] * 1000,
+        daily: true,
+        source: 'Yahoo Finance · Günlük fiyat',
+      };
+      if (validPrice(q) && q.at > Date.now() - 7 * 86400000) return q;
+    }
+    return;
+  }
+  const day = new Date(at).toISOString().slice(0, 10);
+  let previous;
+  for (let i = points.length - 1; i >= 0; i--) {
+    const stamp = points[i] * 1000;
+    if (
+      stamp > 0 &&
+      stamp < at &&
+      positive(values[i]) &&
+      new Date(stamp).toISOString().slice(0, 10) < day
+    ) {
+      previous = Number(values[i].toFixed(6));
+      break;
+    }
+  }
+  return {
+    name: (meta.longName || meta.shortName || '').slice(0, 120),
+    price,
+    at,
+    source: 'Yahoo Finance',
+    ...change(price, previous),
   };
 }
 async function stock(asset, at, refresh) {
   if (certificate(asset)) {
     if (at) return;
-    const response = await fetch(
-      'https://finans.mynet.com/borsa/hisseler/altins1-darphane-altin-sertifikasi/',
-      {
-        headers: { 'User-Agent': 'CepPayi/0.9 (https://dgdfurkan.github.io/cep-payi/)' },
-        signal: AbortSignal.timeout(6000),
-        ...(refresh ? { cache: 'no-store' } : { cf: { cacheEverything: true, cacheTtl: 60 } }),
-      },
-    );
-    return response.ok ? certificateQuote(await response.text()) : undefined;
+    return certificateQuote(await mynetPage('altins1-darphane-altin-sertifikasi/', refresh));
   }
   const us = asset.market === 'us',
     ticker = asset.symbol + (us ? '' : '.IS'),
@@ -96,13 +177,7 @@ async function stock(asset, at, refresh) {
   )
     return;
   const name = (meta.longName || meta.shortName || '').slice(0, 120);
-  if (!historic)
-    return {
-      name,
-      price: meta.regularMarketPrice,
-      at: meta.regularMarketTime * 1000,
-      source: 'Yahoo Finance',
-    };
+  if (!historic) return stockQuote(asset, result);
   const points = result.timestamp || [],
     quotes = result.indicators?.quote?.[0];
   for (let i = points.length - 1; i >= 0; i--) {
@@ -201,10 +276,78 @@ function metalOrRate(rates, symbol) {
     ask: positive(value.selling) ? value.selling : undefined,
     at: Date.parse(stamp.replace(' ', 'T') + '+03:00'),
     source: 'Trunçgil Finans',
+    ...(Number.isFinite(value.change) ? { dayPct: value.change } : {}),
   };
 }
-export async function pricesFor({ assets, at, refresh }, max = 12) {
-  // Yalnız kullanıcının başlattığı güncel fiyat sorgusu önbelleği atlar.
+// Toplu yanıtta sıra değişebilir. Fiyatları doğrulanan sembol ve para birimiyle eşleştir.
+async function grouped(items, prices, get) {
+  const coins = items.filter((a) => cryptoMarket(a.market));
+  const stocks = items.filter((a) => ['bist', 'us'].includes(a.market) && !certificate(a));
+  const tasks = [];
+  for (let i = 0; i < stocks.length; i += 15) {
+    const batch = stocks.slice(i, i + 15);
+    tasks.push(async () => {
+      const symbols = batch.map(tickerFor).sort().join(',');
+      const data = await get(
+        'https://query1.finance.yahoo.com/v7/finance/spark?symbols=' + symbols + '&range=5d&interval=1d',
+        45,
+      );
+      for (const a of batch) {
+        const row = data?.spark?.result?.find((s) => s.symbol === tickerFor(a));
+        const q = stockQuote(a, row?.response?.[0]);
+        if (validPrice(q)) prices[assetKey(a)] = q;
+      }
+    });
+  }
+  for (const market of ['binance', 'binancetr']) {
+    const group = coins.filter((a) => a.market === market),
+      tr = market === 'binancetr';
+    const pair = (a) => a.symbol + (tr ? 'TRY' : 'USDT');
+    for (let i = 0; i < group.length; i += 20) {
+      const batch = group.slice(i, i + 20);
+      tasks.push(async () => {
+        const endpoint = tr
+          ? 'https://api.binance.me/api/v1/'
+          : 'https://data-api.binance.vision/api/v3/';
+        const query =
+          batch.length === 1
+            ? 'symbol=' + pair(batch[0])
+            : 'symbols=' + encodeURIComponent(JSON.stringify(batch.map(pair).sort()));
+        const data = await get(endpoint + 'ticker/24hr?' + query, 20);
+        for (const a of batch) {
+          const t = (Array.isArray(data) ? data : [data]).find((d) => d?.symbol === pair(a));
+          if (!t) continue;
+          const q = {
+            at: t.closeTime,
+            price: Number(t.lastPrice),
+            source: markets[a.market] + ' · Spot',
+            ...change(Number(t.lastPrice), Number(t.openPrice)),
+          };
+          if (validPrice(q) && q.at > Date.now() - 3600000) prices[assetKey(a)] = q;
+        }
+      });
+    }
+  }
+  await pool(tasks);
+}
+async function pool(tasks) {
+  async function run() {
+    while (tasks.length) {
+      const work = tasks.shift();
+      try {
+        await work();
+      } catch {}
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, tasks.length) }, run));
+}
+
+function newer(a, b) {
+  if (!validPrice(b)) return a;
+  return !validPrice(a) || b.at > a.at || (b.at === a.at && a.daily && !b.daily) ? b : a;
+}
+export async function pricesFor({ assets, at, refresh }, max = 12, activeMarket = '') {
+  // Elle yenileme ve zamanlanmış raporlar en yeni fiyatı ister.
   const fresh = refresh === true && at == null;
   const get = (url, ttl) => read(url, ttl, fresh);
   if (!Array.isArray(assets) || !assets.length || assets.length > max)
@@ -217,14 +360,39 @@ export async function pricesFor({ assets, at, refresh }, max = 12) {
     requests.set(assetKey(item), item);
   }
   if (at && requests.size > 2) throw Error('Tek bir işlem tarihi seç.');
-  let rates;
+  let rates, links;
+  const ts = Date.now();
+  const opened = ['bist', 'us'].includes(activeMarket)
+    ? nextSession(activeMarket + '-open', ts - 11 * 3600000)
+    : Infinity;
+  const unavailable = (q) => !validPrice(q) || q.daily || (opened <= ts && q.at < opened);
   const prices = {};
-  await Promise.allSettled(
-    [...requests].map(async ([key, item]) => {
+  const stocks = [...requests.values()].filter(
+    (a) => ['us', 'bist'].includes(a.market) && !certificate(a),
+  );
+  if (!at && (stocks.length >= 2 || max > 12)) await grouped([...requests.values()], prices, get);
+  await pool(
+    [...requests].map(([key, item]) => async () => {
       const { market, symbol } = item;
+      if (prices[key] && (!['us', 'bist'].includes(market) || !unavailable(prices[key]))) return;
       let q;
-      if (market === 'bist' || market === 'us') q = await stock(item, at, fresh);
-      else if (cryptoMarket(market)) q = await coinQuote(item, at, get);
+      if (market === 'bist' || market === 'us') {
+        q = newer(prices[key], await stock(item, at, fresh));
+        if (!at && !certificate(item) && unavailable(q)) {
+          const data = await get(
+            'https://query2.finance.yahoo.com/v8/finance/chart/' +
+              tickerFor(item) +
+              '?range=5d&interval=1d',
+            60,
+          );
+          q = newer(q, stockQuote(item, data?.chart?.result?.[0]));
+          if (market === 'bist' && unavailable(q)) {
+            links ??= mynetPage('', fresh).then(listingLinks);
+            const path = (await links).get(symbol);
+            if (path) q = newer(q, mynetQuote(await mynetPage(path, fresh), symbol));
+          }
+        }
+      } else if (cryptoMarket(market)) q = await coinQuote(item, at, get);
       else {
         if (!at && symbol !== 'JPY') {
           rates ??= get('https://finans.truncgil.com/api/v1/rates', 60);
@@ -232,74 +400,36 @@ export async function pricesFor({ assets, at, refresh }, max = 12) {
         }
         if (!positive(q?.price) && market === 'fx') q = await indicative(symbol, at, fresh);
       }
-      if (positive(q?.price) && Number.isSafeInteger(q.at) && q.at > 0 && q.at < Date.now() + 300000)
-        prices[key] = q;
+      if (validPrice(q)) prices[key] = q;
     }),
   );
   if (!at) await fillSpotPrices(requests, prices, fresh);
   return { prices };
 }
-const signed = (n) => (n > 0 ? '+' : '') + money(n);
-export async function sessionSummary(state, key) {
+// Son doğrulanmış fiyatı, alış fiyatından veya ilgisiz bir varlıktan türetme.
+export async function sessionSummary(state, key, store) {
   const market = key.split('-')[0];
-  const holdings = positions(state.investments).filter(
-    (a) => a.quantity && (market === 'all' || a.market === market),
-  );
+  const holdings = positions(state.investments).filter((r) => inScope(r, market));
   if (!holdings.length) return { text: 'Bu piyasada açık pozisyonun yok.' };
-  const title = sessions[key] || 'Portföy Özeti';
-  const assets = withRates(holdings.slice(0, 36));
-  const { prices } = await pricesFor({ assets }, 38);
-  const list = positions(state.investments, prices).filter(
-    (a) => a.quantity && (market === 'all' || a.market === market),
+  const assets = withRates(holdings);
+  const { prices } = await pricesFor(
+    { assets, refresh: true },
+    Math.max(13, assets.length),
+    key.includes('-') ? market : '',
   );
-  const t = totals(list),
-    lines = ['<b>' + title + '</b>'];
-  const percent = (n) =>
-    n == null
-      ? ''
-      : ' (' +
-        (n < 0 ? '-' : '') +
-        '%' +
-        Math.abs(n).toLocaleString('tr-TR', { maximumFractionDigits: 2 }) +
-        ')';
-  if (t.priced)
-    lines.push(
-      (t.missing ? 'Fiyatı Bulunanlar' : 'Piyasa Değeri') + ' · ' + money(t.value),
-      'Maliyet · ' + money(t.cost),
-      'Kâr / Zarar · ' + signed(t.gain) + percent(t.pct),
-    );
-  if (t.missing)
-    lines.push(t.missing + ' varlık için fiyat veya kur alınamadı. Bu varlıklar toplama katılmadı.');
-  for (const r of list.slice(0, 24)) {
-    const stamp = r.q && now(r.q.at);
-    lines.push(
-      assetName(r) +
-        (cryptoMarket(r.market) ? ' · ' + markets[r.market] : '') +
-        ' · ' +
-        (r.value == null
-          ? 'Fiyat eksik'
-          : money(r.value) +
-            ' · ' +
-            signed(r.gain) +
-            percent(r.pct) +
-            ' · ' +
-            stamp.date.split('-').reverse().join('.') +
-            ' ' +
-            (r.q.daily ? '' : stamp.time)),
-    );
+  for (const a of assets) {
+    const id = assetKey(a),
+      cacheKey = 'quote:' + id,
+      prior = store?.get(cacheKey);
+    if (
+      validPrice(prior) &&
+      prior.at > Date.now() - 7 * 86400000 &&
+      (!prices[id] || prior.at > prices[id].at)
+    ) {
+      prices[id] = { ...prior, cached: true };
+    } else if (prices[id] && store) store.put(cacheKey, prices[id]);
   }
-  if (Object.values(prices).some((p) => p.indicative))
-    lines.push('Bazı kripto para fiyatları için CoinGecko’daki Binance işlem çiftleri esas alındı.');
-  if (list.length > 24) lines.push('Tüm varlıklar için Cep Payı’nı aç.');
-  if (prices['binancetr:USDT'])
-    lines.push(
-      'USDT/TL · ' +
-        prices['binancetr:USDT'].price.toLocaleString('tr-TR', { maximumFractionDigits: 8 }),
-    );
-  if (prices['fx:USD'])
-    lines.push(
-      'USD/TL · ' + prices['fx:USD'].price.toLocaleString('tr-TR', { maximumFractionDigits: 6 }),
-    );
-  lines.push('Son alınabilen fiyatlar gecikmeli olabilir. Saatler İstanbul saatidir.');
-  return { text: lines.join('\n') };
+  const pdf = portfolioData(state.investments, prices, key);
+  const caption = reportCaption(pdf);
+  return { caption, pdf, text: caption };
 }

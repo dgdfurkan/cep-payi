@@ -756,3 +756,137 @@ test('Seans planları tekilleştirilir ve kapatılınca bekleyen iş temizlenir.
   db.receive(update(77, '/portfoy'));
   assert.equal(jobs(db)[0].session, 'all');
 });
+
+test('Eski seans alarmı 15 dakika ileri taşınır, plan değişince önceki kuyruk ve saat silinir', (t) => {
+  const db = book(t);
+  db.commit(
+    operation('trade', {
+      id: 'abc123456789',
+      market: 'bist',
+      symbol: 'THYAO',
+      date: '2025-01-03',
+      quantity: 5,
+      price: 250,
+    }),
+  );
+  db.commit(operation('prefs', { ...db.read().prefs, sessions: ['bist-open'] }));
+  const due = db.nextEvent(),
+    old = due - 900000;
+  db.setEvent('session:bist-open', old);
+  db.tick(old);
+  assert.equal(db.nextEvent(), due);
+  assert.equal(jobs(db).length, 0);
+  db.tick(due);
+  assert.equal(jobs(db)[0].when, due);
+  db.commit(operation('prefs', { ...db.read().prefs, sessionTimes: { 'bist-open': 30 } }));
+  assert.equal(jobs(db).length, 0);
+  assert.equal(new Date(db.nextEvent() + 10800000).toISOString().slice(11, 16), '10:30');
+  db.commit(operation('prefs', { ...db.read().prefs, sessions: [] }));
+  assert.equal(db.nextEvent(), null);
+});
+test('Aynı dakikada ayrı piyasalar iki rapor alır, çakışan aynı piyasa bir kez gönderilir', (t) => {
+  const db = book(t);
+  for (const [id, market, symbol] of [
+    ['abc123456789', 'bist', 'THYAO'],
+    ['def123456789', 'fx', 'USD'],
+  ])
+    db.commit(operation('trade', { id, market, symbol, date: '2025-01-03', quantity: 3, price: 35 }));
+  const selected = ['bist-open', 'bist-noon', 'fx-noon', 'gold-morning'];
+  db.commit(
+    operation('prefs', {
+      ...db.read().prefs,
+      sessions: selected,
+      sessionTimes: Object.fromEntries(selected.map((k) => [k, '11:23'])),
+    }),
+  );
+  const due = db.nextEvent();
+  db.tick(due);
+  db.tick(due + 1000);
+  assert.equal(jobs(db).length, 2);
+  assert.deepEqual(
+    jobs(db).map((j) => j.session.split('-')[0]),
+    ['bist', 'fx'],
+  );
+  assert.ok(db.nextEvent() > due);
+});
+test('Telegram’da ayrı piyasa PDF isteği harcama kaydetmez', (t) => {
+  const db = book(t);
+  const cases = [
+    ['/portfoy bist', 'bist'],
+    ['/portfoy ABD', 'us'],
+    ['Portföyüm Döviz', 'fx'],
+    ['/portfoy altın', 'gold'],
+    ['/portfoy kripto', 'crypto'],
+    ['/portfoy Binance TR', 'binancetr'],
+  ];
+  for (const [i, [q]] of cases.entries()) db.receive(update(5000 + i, q));
+  assert.deepEqual(
+    jobs(db).map((j) => j.session),
+    cases.map(([, m]) => m),
+  );
+  assert.equal(db.read().entries.length, 0);
+});
+
+test('Seans saatinde tek Telegram PDF dosyası oluşturulur ve sonraki işlem gününe planlanır', async (t) => {
+  const [{ sessionSummary }, { reportPdf }, { deliver }, { readFileSync }] = await Promise.all([
+    import('../worker/market.js'),
+    import('../worker/pdf.js'),
+    import('../worker/telegram.js'),
+    import('node:fs'),
+  ]);
+  let at = Date.parse('2026-12-22T09:00+03:00');
+  const due = Date.parse('2026-12-22T10:15+03:00');
+  t.mock.method(Date, 'now', () => at);
+  const db = book(t),
+    sent = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.startsWith('https://api.telegram.org/')) {
+      assert.ok(url.endsWith('/sendDocument'));
+      sent.push(options.body);
+      return Response.json({ ok: true, result: { message_id: 32 } });
+    }
+    assert.ok(url.includes('/spark?'));
+    const meta = {
+      symbol: 'THYAO.IS',
+      currency: 'TRY',
+      instrumentType: 'EQUITY',
+      regularMarketTime: Math.floor(at / 1000) - 600,
+      regularMarketPrice: 140,
+    };
+    return Response.json({ spark: { result: [{ symbol: 'THYAO.IS', response: [{ meta }] }] } });
+  });
+  db.commit(
+    operation('trade', {
+      id: 'saldo1234567',
+      market: 'bist',
+      symbol: 'THYAO',
+      date: '2025-01-02',
+      price: 120,
+      quantity: 12,
+    }),
+  );
+  db.commit(operation('prefs', { ...db.read().prefs, sessions: ['bist-open'] }));
+  assert.equal(db.nextEvent(), due);
+  db.tick(due - 1);
+  assert.equal(jobs(db).length, 0);
+  at = due;
+  db.tick();
+  db.tick();
+  await db.drain(async (spec) => {
+    const msg = await sessionSummary(db.read(), spec.session, db);
+    return deliver({ BOT_TOKEN: 'test', TELEGRAM_USER_ID: '42' }, msg, null, (pdf) =>
+      reportPdf(
+        pdf,
+        readFileSync('node_modules/@resvg/resvg-wasm/index_bg.wasm'),
+        readFileSync('web/fonts/font-700.ttf'),
+      ),
+    );
+  });
+  assert.equal(sent.length, 1);
+  assert.equal(jobs(db).length, 0);
+  assert.equal(sent[0].get('document').type, 'application/pdf');
+  assert.match(sent[0].get('caption'), /Açılış/);
+  assert.match(sent[0].get('caption'), /240,00 TL/);
+  assert.equal(db.get('quote:bist:THYAO').price, 140);
+  assert.equal(db.nextEvent(), due + 86400000);
+});

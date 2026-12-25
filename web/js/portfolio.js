@@ -3,7 +3,7 @@ import { logos, logoUrl, keepLogos, refreshLogo, retryMissingLogos } from './log
 import { chooseAsset, assetTitle, assetMark } from './assetpicker.js';
 import { openTrade } from './tradeform.js';
 import { icon } from './icons.js';
-import { model, marketQuotes, save, onRecord, connection } from './store.js';
+import { model, marketQuotes, save, onRecord } from './store.js';
 import { choice, fieldName } from './controls.js';
 import { now, UID, short, money, learningKey, label } from './domain.js';
 import {
@@ -24,8 +24,8 @@ import {
   importRows,
   unit,
 } from './invest.js';
-import { sessions, nextSession } from './sessions.js';
-import { allocationView, miniRing, hues } from './allocation.js';
+import { openInvestmentPlans } from './investplans.js';
+import { allocationView, miniRing } from './allocation.js';
 import { isStock } from './returns.js';
 import { showHistory } from './returnsview.js';
 const num = (n, places = 6) => n.toLocaleString('tr-TR', { maximumFractionDigits: places });
@@ -38,8 +38,6 @@ const display = (n) =>
 const timestamp = (at, daily = false) => short(now(at).date, true) + (daily ? '' : ' · ' + now(at).time);
 const caption = (q) => esc(q.source) + ' · ' + timestamp(q.at, q.daily || q.source.includes('Günlük'));
 const trades = () => model().investments || [];
-const badge = (t) =>
-  `<i class="iv-icon" style="--h:${hues[t.market]}">${icon(marketIcons[t.market])}</i>`;
 const tool = (act, glyph, name) =>
   `<button data-iv="${act}" class="iv-tool" aria-label="${name}">${icon(glyph)}</button>`;
 const line = (l, r, c = '') =>
@@ -350,7 +348,7 @@ export function portfolio(main, exit) {
       ? `<p class="iv-alert">${t.missing} varlığın fiyatı veya kuru eksik. Bu varlıkların ${money(t.allCost - t.cost)} tutarındaki maliyeti getiri hesabına katılmadı.</p>`
       : '';
     sh.body.innerHTML = `<div class="form iv-main">
-   <div class="iv-top"><h3>Portföyüm</h3>${tool('sessions', 'bell', 'Seans Bildirimleri')}${tool('import', 'download', 'Yatırımları İçe Aktar')}${all.some((r) => r.quantity) ? refreshButton(refreshes.get(''), 'Fiyatları Yenile') : ''}</div>
+   <div class="iv-top"><h3>Portföyüm</h3>${tool('sessions', 'bell', 'Yatırım Raporları')}${tool('import', 'download', 'Yatırımları İçe Aktar')}${all.some((r) => r.quantity) ? refreshButton(refreshes.get(''), 'Fiyatları Yenile') : ''}</div>
    ${refreshNotice(refreshes.get(''))}
    ${
      all.length
@@ -669,39 +667,7 @@ export function importTrades() {
   };
 }
 export function sessionSettings() {
-  const p = model().prefs;
-  const sh = sheet({
-    title: 'Seans Bildirimleri',
-    right: 'Kaydet',
-    body: `<div class="form">
- <p>İlgili piyasada açık pozisyonun varsa seçtiğin seanslarda Telegram’a portföy özeti gelir. Sıradaki gönderimler İstanbul saatiyle gösterilir.</p>
- ${['bist', 'us']
-   .map(
-     (m) => `<div class="iv-top">${badge({ market: m })}<h3>${markets[m]}</h3></div>
- <div class="fields">${Object.entries(sessions)
-   .filter(([k]) => k.startsWith(m))
-   .map(
-     ([key, name]) =>
-       `<button role="switch" aria-label="${name}" class="field" data-session="${key}" aria-checked="${!!p.sessions?.includes(key)}"><span>${key.endsWith('open') ? 'Açılış' : 'Kapanış'}<small class="iv-when">${timestamp(nextSession(key))}</small></span><i class="switch"></i></button>`,
-   )
-   .join('')}</div>`,
-   )
-   .join('')}
- <p>Borsa İstanbul için sürekli işlemlerin başlangıcı ve seans sonu, ABD için normal seans saatleri esas alınır. Fiyatlar gecikmeli olabilir. Resmî tatil ve yarım gün bilgileri Borsa İstanbul için 2027, ABD için 2028 sonuna kadar kayıtlıdır. Sonraki yıllarda hafta içi olağan saatler kullanılır.</p>
- ${connection().paired ? '' : '<p>Bildirimlerin gelmesi için Ayarlar’dan Telegram’a bağlan.</p>'}
- </div>`,
-    onRight: () =>
-      commit(
-        sh,
-        () =>
-          save('prefs', {
-            ...p,
-            sessions: $$('[data-session][aria-checked=true]', sh.body).map((b) => b.dataset.session),
-          }),
-        'Seans bildirimleri kaydedildi.',
-      ),
-  });
-  toggles(sh);
+  openInvestmentPlans(commit);
 }
 export function learnedList() {
   const sh = sheet({ title: 'Öğrenilen Kategoriler', left: 'Kapat', full: false });

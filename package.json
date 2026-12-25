@@ -1,6 +1,6 @@
 {
   "name": "cep-payi",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -21,6 +21,7 @@
     "test:reports": "npm run pages && node scripts/mobile.mjs webkit --reports && node scripts/mobile.mjs chromium --reports",
     "test:bills": "npm run pages && node scripts/mobile.mjs webkit --bills && node scripts/mobile.mjs chromium --bills",
     "example:reports": "node scripts/report-examples.mjs",
+    "example:invest": "node scripts/invest-example.mjs",
     "example": "node scripts/example.mjs",
     "format": "prettier --write --single-quote --print-width 105 web/js web/app.css web/index.html web/sw.js tests scripts worker",
     "pages": "node scripts/pages.mjs",

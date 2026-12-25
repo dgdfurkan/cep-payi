@@ -7,6 +7,7 @@ import { deliver, privateUpdate, tg, transcribe } from './telegram.js';
 import { marketHistory } from './history.js';
 import { catalog } from './listings.js';
 import { pricesFor, sessionSummary } from './market.js';
+import { sessionGroups } from '../web/js/sessions.js';
 import { Ledger, help } from './ledger.js';
 import { buttons } from './reports.js';
 import { UID, cleanText, fold } from '../web/js/domain.js';
@@ -55,7 +56,7 @@ async function route(req, env) {
   const url = new URL(req.url);
   const path = url.pathname;
   if (path === '/health')
-    return json({ service: 'cep-payi', version: '0.10.0', telegram: ready(env), voice: !!env.AI });
+    return json({ service: 'cep-payi', version: '0.11.0', telegram: ready(env), voice: !!env.AI });
   if (!path.startsWith('/api/') && path !== '/telegram/webhook') return env.ASSETS.fetch(req);
   if (req.method !== 'POST') return json({ error: 'Bu istek desteklenmiyor.' }, 405);
   const quick = path === '/api/quick';
@@ -112,14 +113,14 @@ export class Account extends DurableObject {
     this.db = new Ledger(ctx.storage.sql, (fn) => ctx.storage.transactionSync(fn));
   }
   async commands() {
-    if (this.db.get('menuVersion') === 4) return;
+    if (this.db.get('menuVersion') === 5) return;
     if (!this.commandTask)
       this.commandTask = (async () => {
         await tg(this.env, 'setMyCommands', {
           commands: [
             { command: 'odenecek', description: 'Bekleyen faturalar ve son ödeme günleri' },
             { command: 'rapor', description: 'Haftalık, aylık veya iki tarih arasında ayrıntılı PDF' },
-            { command: 'portfoy', description: 'Yatırımların piyasa değeri ve getirisi' },
+            { command: 'portfoy', description: 'Tüm portföyün veya seçili piyasanın PDF raporu' },
             { command: 'ozet', description: 'Bu ayın özeti' },
             { command: 'limit', description: 'Hafta başından beri harcama ve kalan limit' },
             { command: 'gelirler', description: 'Bu dönemdeki gelirler' },
@@ -131,7 +132,7 @@ export class Account extends DurableObject {
           ],
         });
 
-        this.db.put('menuVersion', 4);
+        this.db.put('menuVersion', 5);
       })().finally(() => {
         this.commandTask = null;
       });
@@ -242,7 +243,7 @@ export class Account extends DurableObject {
     await this.db.drain(async (msg) =>
       deliver(
         this.env,
-        msg.session ? await sessionSummary(this.db.read(), msg.session) : msg,
+        msg.session ? await sessionSummary(this.db.read(), msg.session, this.db) : msg,
         (chart) => pngChart(chart, wasm, font),
         (pdf) => reportPdf(pdf, wasm, font),
       ),
@@ -326,6 +327,22 @@ export class Account extends DurableObject {
           active: (db.get('links') || []).some((x) => x.hash === hash && x.expires > Date.now()),
         });
       if (!linked) return json({ error: 'Telegram bağlantısını yenile.' }, 401);
+      if (path === '/api/investment-report') {
+        const market = body.market;
+        if (typeof market !== 'string' || (market !== 'all' && !Object.hasOwn(sessionGroups, market)))
+          return json({ error: 'Geçersiz piyasa.' }, 400);
+        await this.arm();
+        if (!(db.get('devices') || []).includes(hash)) return json({}, 401);
+        const last = 'manualReport:' + market;
+        if (Date.now() - (db.get(last) || 0) < 15000)
+          return json({ error: 'Bu raporu az önce istedin. Telegram’ı kontrol et.' }, 429);
+        db.tx(() => {
+          db.put(last, Date.now());
+          db.enqueue({ session: market });
+        });
+        this.flush();
+        return json({ ok: true });
+      }
       if (path === '/api/photo') {
         await this.arm();
         if (!(db.get('devices') || []).includes(hash)) return json({}, 401);

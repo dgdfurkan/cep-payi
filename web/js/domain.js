@@ -1,5 +1,5 @@
 import { investmentOps, applyInvestment } from './invest.js';
-import { sessions } from './sessions.js';
+import { sessions, validSessionTime } from './sessions.js';
 import { applyBill, linkedBill } from './bills.js';
 import { SYMBOLS, COLORS, suggestIcon } from './symbols.js';
 // Tutarlar kuruş, günler İstanbul saatine göre YYYY-MM-DD olarak saklanır.
@@ -37,6 +37,7 @@ export const initial = () => ({
     siriAuto: true,
     learned: [],
     sessions: [],
+    sessionTimes: {},
   },
 });
 export const cats = (p) => ({ ...CATEGORIES, ...p.custom });
@@ -266,6 +267,11 @@ export function cleanPrefs(raw, rev) {
   p.sessions = Object.keys(sessions).filter(
     (key) => Array.isArray(raw.sessions) && raw.sessions.includes(key),
   );
+  p.sessionTimes = {};
+  for (const [key, value] of Object.entries(raw.sessionTimes || {})) {
+    check(validSessionTime(key, value), 'Yatırım raporunun saatini kontrol et.');
+    p.sessionTimes[key] = value;
+  }
   p.learned = [];
   const names = new Set();
   for (const rule of Array.isArray(raw.learned) ? raw.learned : []) {

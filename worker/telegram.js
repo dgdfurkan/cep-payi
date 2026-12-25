@@ -81,7 +81,7 @@ export async function deliver(env, msg, render, document) {
     form.append(
       'document',
       new Blob([bytes], { type: 'application/pdf' }),
-      'Cep-Payi-' + from + '_' + to + '.pdf',
+      msg.pdf.filename || 'Cep-Payi-' + from + '_' + to + '.pdf',
     );
     return tg(env, 'sendDocument', form);
   }

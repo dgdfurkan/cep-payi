@@ -134,6 +134,16 @@ export async function siriCode(revoke = false) {
   });
   return result.code;
 }
+export async function sendInvestmentReport(market) {
+  if (!record.token) throw Error('Önce Telegram bağlantısını kur.');
+  if (record.queue.length) await refresh();
+  if (record.queue.length || record.conflict) throw Error('Rapor için önce bekleyen işlemleri eşitle.');
+  try {
+    await request('investment-report', { market });
+  } catch (e) {
+    throw Error(e.status ? e.message : 'Rapor isteği doğrulanamadı. Telegram’ı kontrol et.');
+  }
+}
 export async function command(path) {
   await request(path);
   if (path === 'unlink')

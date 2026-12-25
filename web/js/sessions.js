@@ -1,10 +1,44 @@
 import { now, add } from './domain.js';
-export const sessions = {
-  'bist-open': 'Borsa İstanbul Açılışı',
-  'bist-close': 'Borsa İstanbul Kapanışı',
-  'us-open': 'ABD Borsalarının Açılışı',
-  'us-close': 'ABD Borsalarının Kapanışı',
+export const sessionGroups = {
+  bist: 'Borsa İstanbul',
+  us: 'ABD Borsaları',
+  binance: 'Binance',
+  binancetr: 'Binance TR',
+  gold: 'Altın',
+  fx: 'Döviz',
 };
+export const phases = {
+  open: 'Açılış',
+  morning: 'Sabah',
+  noon: 'Öğle',
+  close: 'Kapanış',
+  evening: 'Akşam',
+};
+export const isExchange = (m) => m === 'bist' || m === 'us';
+export const sessions = Object.fromEntries(
+  Object.entries(sessionGroups).flatMap(([m, label]) =>
+    (isExchange(m) ? ['open', 'noon', 'close'] : ['morning', 'noon', 'evening']).map((phase) => [
+      m + '-' + phase,
+      label + ' · ' + phases[phase],
+    ]),
+  ),
+);
+export const offsets = [0, 5, 10, 15, 20, 30, 45, 60];
+export function validSessionTime(key, value) {
+  return (
+    Object.hasOwn(sessions, key) &&
+    ((typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value)) ||
+      (/-(open|close)$/.test(key) && offsets.includes(value)))
+  );
+}
+export const defaultTime = (key) =>
+  ({
+    morning: '09:00',
+    evening: '18:00',
+    noon: key === 'us-noon' ? undefined : '13:00',
+    open: 15,
+    close: 15,
+  })[key.split('-')[1]];
 // Pay piyasası iş günleri. Kaynaklar ve güncelleme yılları README'de.
 const holidays = {
   bist: {
@@ -26,23 +60,39 @@ const newYork = new Intl.DateTimeFormat('en-GB', {
   hour: '2-digit',
   hourCycle: 'h23',
 });
-export function nextSession(key, after = Date.now()) {
-  if (!Object.hasOwn(sessions, key)) throw Error('Seans seçimi geçersiz.');
+const istanbul = (d, time) => Date.parse(d + 'T' + time + ':00+03:00');
+function next(key, after, setting) {
+  if (!Object.hasOwn(sessions, key) || (setting !== undefined && !validSessionTime(key, setting)))
+    throw Error('Seans seçimi geçersiz.');
   const [m, phase] = key.split('-'),
-    open = phase === 'open';
+    calendar = m === 'us' ? 'us' : 'bist';
   let d = add(now(after).date, -1);
-  for (let n = 0; n < 20; n++, d = add(d, 1)) {
+  for (let n = 0; n < 25; n++, d = add(d, 1)) {
     const day = new Date(d + 'T12:00Z'),
       y = d.slice(0, 4),
       md = d.slice(5).replace('-', '');
-    if ([0, 6].includes(day.getUTCDay()) || holidays[m][y]?.includes(md)) continue;
-    const early = half[m][y]?.includes(md);
-    // New York'ta yaz saati geçişleri pazar gününe denk gelir.
-    const target =
-      m === 'bist'
-        ? Date.parse(d + 'T' + (open ? '10:00' : early ? '12:40' : '18:10') + ':00+03:00')
-        : day.getTime() + ((open ? 9.5 : early ? 13 : 16) - Number(newYork.format(day))) * 3600000;
+    if ([0, 6].includes(day.getUTCDay()) || holidays[calendar][y]?.includes(md)) continue;
+    const early = half[calendar][y]?.includes(md);
+    // ABD'de seans günü New York tarihidir. Cuma kapanışı İstanbul'da cumartesiye taşınabilir.
+    const ny = (h) => day.getTime() + (h - Number(newYork.format(day))) * 3600000;
+    const open = m === 'us' ? ny(9.5) : istanbul(d, '10:00');
+    const close = m === 'us' ? ny(early ? 13 : 16) : istanbul(d, early ? '12:40' : '18:10');
+    const fixed = typeof setting === 'string';
+    let target;
+    if (fixed) {
+      const nextDay = m === 'us' && phase === 'close' && setting < '06:00';
+      target = istanbul(nextDay ? add(d, 1) : d, setting);
+    } else if (phase === 'noon') target = m === 'us' ? ny(13) : istanbul(d, '13:00');
+    else target = (phase === 'open' ? open : close) + setting * 60000;
+    if (phase === 'noon' && isExchange(m) && early && target >= close) continue;
     if (target > after) return target;
   }
   throw Error('Seans saati bulunamadı.');
+}
+// Piyasanın takvim saati ve kullanıcının rapor saati birbirinden ayrı tutulur.
+export function nextSession(key, after = Date.now()) {
+  return next(key, after, /-(open|close)$/.test(key) ? 0 : defaultTime(key));
+}
+export function nextReport(key, after = Date.now(), times = {}) {
+  return next(key, after, times?.[key] ?? defaultTime(key));
 }
