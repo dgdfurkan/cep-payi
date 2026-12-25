@@ -280,6 +280,27 @@ export function positions(trades, prices = {}) {
     };
   });
 }
+export const positionSorts = {
+  value: 'Toplam Değer',
+  gain: 'Kâr / Zarar (TL)',
+  pct: 'Getiri (%)',
+  name: 'Varlık Adı',
+};
+export function orderPositions(rows, field, direction) {
+  const sign = direction === 'asc' ? 1 : -1;
+  const compareNames = (a, b) =>
+    assetName(a).localeCompare(assetName(b), 'tr') || a.key.localeCompare(b.key, 'tr');
+  const measure = (r) =>
+    field === 'gain' ? (r.quantity ? r.gain : r.realized) : field === 'pct' ? r.pct : r.value;
+  return [...rows].sort((a, b) => {
+    if (field === 'name') return sign * compareNames(a, b);
+    const x = measure(a),
+      y = measure(b);
+    // Eksik fiyatı sıfır saymak zarar sıralamasını bozar.
+    if (x == null || y == null) return Number(x == null) - Number(y == null) || compareNames(a, b);
+    return sign * (x - y) || compareNames(a, b);
+  });
+}
 export function totals(rows) {
   const priced = rows.filter((r) => r.value != null);
   const sum = (a, k) => a.reduce((n, r) => n + r[k], 0);

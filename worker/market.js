@@ -14,14 +14,16 @@ import { coinQuote } from '../web/js/coinquotes.js';
 import { sessions } from '../web/js/sessions.js';
 
 const positive = (n) => Number.isFinite(n) && n > 0;
-async function read(url, ttl) {
+async function read(url, ttl, refresh = false) {
   return fetch(url, {
     headers: {
       Accept: 'application/json',
       'User-Agent': 'CepPayi/0.9 (https://dgdfurkan.github.io/cep-payi/)',
     },
     signal: AbortSignal.timeout(6500),
-    cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': ttl, '400-599': 0 } },
+    ...(refresh
+      ? { cache: 'no-store' }
+      : { cf: { cacheEverything: true, cacheTtlByStatus: { '200-299': ttl, '400-599': 0 } } }),
   })
     .then((r) => (r.ok ? r.json() : null))
     .catch(() => null);
@@ -59,7 +61,7 @@ export function certificateQuote(html) {
     source: 'Mynet Finans · Gecikmeli',
   };
 }
-async function stock(asset, at) {
+async function stock(asset, at, refresh) {
   if (certificate(asset)) {
     if (at) return;
     const response = await fetch(
@@ -67,7 +69,7 @@ async function stock(asset, at) {
       {
         headers: { 'User-Agent': 'CepPayi/0.9 (https://dgdfurkan.github.io/cep-payi/)' },
         signal: AbortSignal.timeout(6000),
-        cf: { cacheEverything: true, cacheTtl: 60 },
+        ...(refresh ? { cache: 'no-store' } : { cf: { cacheEverything: true, cacheTtl: 60 } }),
       },
     );
     return response.ok ? certificateQuote(await response.text()) : undefined;
@@ -83,6 +85,7 @@ async function stock(asset, at) {
   const data = await read(
     'https://query1.finance.yahoo.com/v8/finance/chart/' + ticker + '?' + query,
     historic ? 600 : 60,
+    refresh,
   );
   const result = data?.chart?.result?.[0],
     meta = result?.meta;
@@ -142,7 +145,7 @@ export function alternateQuote({ market, symbol }, tickers) {
     indicative: true,
   };
 }
-async function fillSpotPrices(requests, prices) {
+async function fillSpotPrices(requests, prices, refresh) {
   const missing = [...requests].filter(([key, a]) => cryptoMarket(a.market) && !prices[key]);
   if (!missing.length) return;
   const ids = {
@@ -167,17 +170,19 @@ async function fillSpotPrices(requests, prices) {
     'https://api.coingecko.com/api/v3/exchanges/binance/tickers' +
       (names.length ? '?coin_ids=' + names.join(',') : ''),
     90,
+    refresh,
   );
   for (const [k, a] of missing) {
     const q = alternateQuote(a, data?.tickers);
     if (q) prices[k] = q;
   }
 }
-async function indicative(symbol, at) {
+async function indicative(symbol, at, refresh) {
   const day = at ? now(at).date : 'latest';
   const data = await read(
     'https://api.frankfurter.dev/v1/' + day + '?base=' + symbol + '&symbols=TRY',
     3600,
+    refresh,
   );
   if (data?.base !== symbol || !validDate(data.date) || (at && data.date > day)) return;
   return {
@@ -198,8 +203,10 @@ function metalOrRate(rates, symbol) {
     source: 'Trunçgil Finans',
   };
 }
-// Sunucuya yalnızca tür, sembol ve isteğe bağlı referans zamanı gelir.
-export async function pricesFor({ assets, at }, max = 12) {
+export async function pricesFor({ assets, at, refresh }, max = 12) {
+  // Yalnız kullanıcının başlattığı güncel fiyat sorgusu önbelleği atlar.
+  const fresh = refresh === true && at == null;
+  const get = (url, ttl) => read(url, ttl, fresh);
   if (!Array.isArray(assets) || !assets.length || assets.length > max)
     throw Error('Varlık listesini kontrol et.');
   if (at != null && (!Number.isSafeInteger(at) || at < 946674000000 || at > Date.now() + 60000))
@@ -216,20 +223,20 @@ export async function pricesFor({ assets, at }, max = 12) {
     [...requests].map(async ([key, item]) => {
       const { market, symbol } = item;
       let q;
-      if (market === 'bist' || market === 'us') q = await stock(item, at);
-      else if (cryptoMarket(market)) q = await coinQuote(item, at, read);
+      if (market === 'bist' || market === 'us') q = await stock(item, at, fresh);
+      else if (cryptoMarket(market)) q = await coinQuote(item, at, get);
       else {
         if (!at && symbol !== 'JPY') {
-          rates ??= read('https://finans.truncgil.com/api/v1/rates', 60);
+          rates ??= get('https://finans.truncgil.com/api/v1/rates', 60);
           q = metalOrRate(await rates, symbol);
         }
-        if (!positive(q?.price) && market === 'fx') q = await indicative(symbol, at);
+        if (!positive(q?.price) && market === 'fx') q = await indicative(symbol, at, fresh);
       }
       if (positive(q?.price) && Number.isSafeInteger(q.at) && q.at > 0 && q.at < Date.now() + 300000)
         prices[key] = q;
     }),
   );
-  if (!at) await fillSpotPrices(requests, prices);
+  if (!at) await fillSpotPrices(requests, prices, fresh);
   return { prices };
 }
 const signed = (n) => (n > 0 ? '+' : '') + money(n);

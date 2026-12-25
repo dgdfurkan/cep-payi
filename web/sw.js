@@ -1,4 +1,4 @@
-const CACHE = 'cep-payi-0.9.1';
+const CACHE = 'cep-payi-0.9.2';
 const prefix = self.registration ? new URL(self.registration.scope).pathname.replace(/\/$/, '') : '';
 const shell = [
   '/',
@@ -66,42 +66,4 @@ self.addEventListener('fetch', (e) => {
     url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin || !shell.includes(url.pathname)) return;
   e.respondWith(caches.match(url.pathname, { cacheName: CACHE }).then((hit) => hit || fetch(req)));
-});
-
-// Uygulama kabuğundan bağımsız, sınırlı logo önbelleği.
-const logoCache = 'cp-symbols-v1';
-const logoMaxAge = 7 * 24 * 60 * 60 * 1000;
-self.addEventListener('fetch', (e) => {
-  const req = e.request,
-    url = new URL(req.url);
-  if (req.method !== 'GET' || req.destination !== 'image' || req.mode !== 'cors') return;
-  const allowed =
-    (url.origin === 'https://logoapi.sh' && /^\/(ticker|crypto)\/[A-Z0-9-]+\.png$/.test(url.pathname)) ||
-    (url.origin === 'https://cdn.jsdelivr.net' &&
-      (url.pathname === '/npm/cryptocurrency-icons@0.18.1/128/color/xrp.png' ||
-        url.pathname.startsWith(
-          '/gh/ahmeterenodaci/Istanbul-Stock-Exchange--BIST--including-symbols-and-logos/logos/',
-        )));
-  if (!allowed) return;
-  e.respondWith(
-    (async () => {
-      const store = await caches.open(logoCache).catch(() => null);
-      const hit = await store?.match(req).catch(() => null);
-      if (hit && Date.now() - Date.parse(hit.headers.get('date')) < logoMaxAge) return hit;
-      const response = await fetch(req).catch(() => null);
-      if (!response?.ok) return hit || response || Response.error();
-      if (store && response.headers.get('content-type')?.startsWith('image/png')) {
-        const copy = response.clone();
-        e.waitUntil(
-          (async () => {
-            await store.put(req, copy);
-            const items = await store.keys();
-            if (items.length > 180)
-              await Promise.all(items.slice(0, 25).map((item) => store.delete(item)));
-          })().catch(() => {}),
-        );
-      }
-      return response;
-    })(),
-  );
 });

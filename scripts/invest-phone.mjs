@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { testOrdering, testRefresh } from './portfolio-phone.mjs';
 export async function testInvest({ p, act, wait, fill, shot, tap, choose }) {
   const sample = readFileSync('docs/yatirim-ornek.json', 'utf8');
   const update = async (action = 'close') => {
@@ -41,6 +42,7 @@ export async function testInvest({ p, act, wait, fill, shot, tap, choose }) {
   assert.equal(await p.locator('.sheet-root.open').count(), 0);
   await p.setViewportSize({ width: 390, height: 950 });
   await shot('finans');
+  await testOrdering({ p, tap, shot, choose });
   assert.equal(await p.locator('.iv-list [data-asset]').count(), 5);
   const total = () => p.locator('.iv-hero > strong').first().innerText();
   assert.equal(await total(), '55.055,00 TL');
@@ -58,6 +60,7 @@ export async function testInvest({ p, act, wait, fill, shot, tap, choose }) {
   await tap('[data-iv=reset]');
   await tap('.iv-list [data-asset="us:AAPL"]');
   await shot('abd-hisse');
+  await testRefresh({ p, tap, shot });
   await tap('[data-trade]');
   await fill('[data-num=quantity]', '3');
   await update('right');
@@ -99,16 +102,15 @@ export async function testInvest({ p, act, wait, fill, shot, tap, choose }) {
   // Yavaş görsel beklerken şirketi seçip fiyat alabilmeliyiz.
   // Kurmaca şirket için dışarıya gerçek bir istek gönderilmez.
   await p.evaluate(() => {
-    const Original = window.Image;
+    const original = window.fetch;
     window.logoProbe = [];
-    window.Image = class extends Original {
-      set src(v) {
-        if (v.endsWith('/TSTXYZ.png')) window.logoProbe.push(this);
-        else super.src = v;
-      }
+    window.fetch = (url, ...rest) => {
+      if (String(url).endsWith('/TSTXYZ.png'))
+        return new Promise((resolve) => window.logoProbe.push(resolve));
+      return original(url, ...rest);
     };
     window.restoreImages = () => {
-      window.Image = Original;
+      window.fetch = original;
     };
   });
   await fill('.asset-query input', 'deneme');
@@ -130,11 +132,26 @@ export async function testInvest({ p, act, wait, fill, shot, tap, choose }) {
   const box = await geometry();
   assert.equal(await p.evaluate(() => window.logoProbe.length), 1);
   await p.evaluate(() => {
-    window.logoProbe[0].onerror();
-    window.restoreImages();
+    window.logoProbe[0](new Response(null, { status: 404 }));
   });
   await p.waitForSelector('.trade-selected .asset-mark:not(.logo-loading)');
   assert.equal(await mark.innerText(), 'TS');
+  assert.deepEqual(await geometry(), box);
+  // İlk deneme 404 döndü. Yenileme iki dakikalık beklemeyi atlar ve aynı simgeyi günceller.
+  await p.evaluate(async () => {
+    const { refreshLogo } = await import('./js/logos.js');
+    window.logoRetry = refreshLogo({ market: 'bist', symbol: 'TSTXYZ' });
+  });
+  await p.waitForFunction(() => window.logoProbe.length === 2);
+  assert.equal(
+    await p.evaluate(async () => {
+      window.restoreImages();
+      window.logoProbe[1](await fetch('./icons/180.png'));
+      return window.logoRetry;
+    }),
+    'updated',
+  );
+  await p.waitForSelector('.trade-selected .asset-mark.logo-ready img');
   assert.deepEqual(await geometry(), box);
   await update();
   await tap('[data-fin-add]');
@@ -163,6 +180,8 @@ export async function testInvest({ p, act, wait, fill, shot, tap, choose }) {
   await act('portfolio');
   await wait(460);
   assert.equal(await total(), '66.645,00 TL');
+  assert.equal(await p.locator('[data-select=assetSort]').getAttribute('value'), 'gain');
+  assert.equal(await p.locator('[data-iv=direction]').getAttribute('data-direction'), 'asc');
   await tap('[data-iv=sessions]');
   assert.equal(await p.locator('[data-session][aria-checked=true]').count(), 2);
   await update();

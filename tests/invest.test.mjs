@@ -8,6 +8,7 @@ import {
   trade,
   importRows,
   positions,
+  orderPositions,
   totals,
   tradeCents,
   withRates,
@@ -450,4 +451,68 @@ test('İkincil fiyat aynı Binance çiftine ve yakın bir zamana ait olmalı, ci
   assert.equal(new URL(calls[0].url).searchParams.get('symbol'), 'BTCTRY');
   assert.equal(prices['binancetr:BTC'].price, 2500123);
   assert.equal(prices['binance:BTC'].price, 80000);
+});
+
+test('Portföy sıralaması tutar ve yüzdeyi ayırır, eksik fiyatları her iki yönde en sona alır', () => {
+  const data = [
+    ['CCC', 0, -50, -4],
+    ['AAA', 4900, -100, -2],
+    ['DDD', null, null, null],
+    ['BBB', 100, 10, 11],
+    ['EEE', 30, 20, 8],
+  ].map(([symbol, value, gain, pct]) => ({
+    key: 'bist:' + symbol,
+    market: 'bist',
+    symbol,
+    quantity: 1,
+    value,
+    gain,
+    pct,
+  }));
+  const all = data.map((x) => x.symbol);
+  const symbols = (field, dir) => orderPositions(data, field, dir).map((x) => x.symbol);
+  for (const [field, sorted] of [
+    ['value', ['CCC', 'EEE', 'BBB', 'AAA']],
+    ['gain', ['AAA', 'CCC', 'BBB', 'EEE']],
+    ['pct', ['CCC', 'AAA', 'EEE', 'BBB']],
+  ]) {
+    assert.deepEqual(symbols(field, 'asc'), [...sorted, 'DDD']);
+    assert.deepEqual(symbols(field, 'desc'), [...sorted.reverse(), 'DDD']);
+  }
+  assert.deepEqual(symbols('name', 'asc'), ['AAA', 'BBB', 'CCC', 'DDD', 'EEE']);
+  assert.deepEqual(symbols('name', 'desc'), ['EEE', 'DDD', 'CCC', 'BBB', 'AAA']);
+  assert.deepEqual(
+    data.map((x) => x.symbol),
+    all,
+  );
+  const closed = { ...data[0], quantity: 0, realized: 250, gain: 0, pct: null };
+  assert.equal(orderPositions([closed, data[3]], 'gain', 'desc')[0], closed);
+  assert.equal(orderPositions([closed, data[3]], 'pct', 'asc')[1], closed);
+});
+test('Elle yenilemede hisse, sertifika, kur ve kripto istekleri yeni veri ister. Olağan istekte önbellek korunur', async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push({ url, options });
+    return Response.json({});
+  });
+  const assets = withRates([
+    buy,
+    { market: 'us', symbol: 'AAPL' },
+    { market: 'bist', symbol: 'ALTIN.S1' },
+    { market: 'binance', symbol: 'BTC' },
+  ]);
+  await pricesFor({ assets });
+  assert.ok(calls.length >= assets.length);
+  assert.ok(calls.every((c) => c.options.cf?.cacheEverything === true));
+  calls.length = 0;
+  await pricesFor({ assets, refresh: true });
+  assert.ok(calls.length >= assets.length);
+  assert.ok(calls.every((c) => c.options.cache === 'no-store' && !c.options.cf));
+  calls.length = 0;
+  await pricesFor({ assets: [buy], at: Date.parse('2025-07-04T12:00:00Z'), refresh: true });
+  assert.equal(calls[0].options.cf.cacheEverything, true);
+  calls.length = 0;
+  await supplementQuotes(assets, null, {}, true);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every((c) => c.options.cache === 'no-store' && c.options.credentials === 'omit'));
 });

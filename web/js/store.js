@@ -105,9 +105,9 @@ async function request(path, data = {}, token = record.token) {
   return result;
 }
 export const marketCatalog = (market) => request('market', { catalog: market }, '');
-export async function marketQuotes(assets, at) {
-  const { prices } = await request('market', { assets, at }, '');
-  return supplementQuotes(assets, at, prices);
+export async function marketQuotes(assets, at, refresh = false) {
+  const { prices } = await request('market', { assets, at, refresh }, '');
+  return supplementQuotes(assets, at, prices, refresh);
 }
 export async function startLink() {
   const link = await request('link/start');

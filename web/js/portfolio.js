@@ -1,5 +1,5 @@
 import { $, $$, sheet, esc, toast, haptic, confirmDanger, copyText } from './ui.js';
-import { logos } from './logos.js';
+import { logos, logoUrl, keepLogos, refreshLogo, retryMissingLogos } from './logos.js';
 import { chooseAsset, assetTitle, assetMark } from './assetpicker.js';
 import { openTrade } from './tradeform.js';
 import { icon } from './icons.js';
@@ -18,6 +18,8 @@ import {
   decimal,
   tradeKey,
   positions,
+  positionSorts,
+  orderPositions,
   totals,
   importRows,
   unit,
@@ -52,12 +54,18 @@ const cacheName = 'cep-payi-prices-v1';
 let quotes = {},
   updated = 0,
   requested = '',
-  loading = false,
-  failed = false;
+  loading = false;
+const failedPrices = new Set();
+const pending = new Map();
+const priceFailed = (rows) => withRates(rows).some((a) => failedPrices.has(assetKey(a)));
 try {
   quotes = JSON.parse(localStorage.getItem(cacheName)) || {};
 } catch {}
 function cache(prices) {
+  for (const key of Object.keys(prices)) {
+    pending.delete(key);
+    failedPrices.delete(key);
+  }
   Object.assign(quotes, prices);
   try {
     localStorage.setItem(cacheName, JSON.stringify(quotes));
@@ -65,30 +73,106 @@ function cache(prices) {
 }
 const holdings = () => positions(trades(), quotes);
 const emit = () => window.dispatchEvent(new Event('quotes'));
-export async function refreshPortfolio(force = false) {
-  const assets = withRates(holdings().filter((r) => r.quantity));
+async function queryPrices(assets, refresh) {
+  const ticket = { refresh };
+  const changes = new Map();
+  const queue = assets.filter((asset) => refresh || !pending.get(assetKey(asset))?.refresh);
+  for (const asset of queue) pending.set(assetKey(asset), ticket);
+  while (queue.length) {
+    const batch = queue.splice(0, 12);
+    let data;
+    try {
+      data = (await marketQuotes(batch, undefined, refresh)).prices;
+    } catch {}
+    const next = {};
+    for (const asset of batch) {
+      const key = assetKey(asset);
+      // Daha sonra başlatılan yenilemeyi veya elle girilen bir fiyatı ezme.
+      if (pending.get(key) !== ticket) continue;
+      pending.delete(key);
+      const q = data?.[key],
+        old = quotes[key];
+      if (
+        !Number.isFinite(q?.price) ||
+        q.price <= 0 ||
+        !Number.isSafeInteger(q.at) ||
+        q.at <= 0 ||
+        typeof q.source !== 'string' ||
+        (old && old.source !== 'Elle girildi' && q.at < old.at)
+      ) {
+        failedPrices.add(key);
+        changes.set(key, old ? 'kept' : 'missing');
+        continue;
+      }
+      next[key] = q;
+      changes.set(key, old?.price === q.price && old?.ask === q.ask ? 'same' : 'changed');
+    }
+    if (Object.keys(next).length) cache(next);
+  }
+  return changes;
+}
+export async function refreshPortfolio() {
+  const rows = holdings();
+  keepLogos(rows);
+  const assets = withRates(rows.filter((r) => r.quantity));
   if (!assets.length || loading) return;
   const key = assets.map(assetKey).sort().join(',');
-  if (!force && key === requested && Date.now() - updated < 120000) return;
-  updated = Date.now();
+  if (key === requested && Date.now() - updated < 120000) return;
   requested = key;
   loading = true;
-  failed = false;
   queueMicrotask(emit);
   try {
-    while (assets.length) {
-      const batch = assets.splice(0, 12);
-      const { prices } = await marketQuotes(batch);
-      cache(prices);
-      failed ||= batch.some((a) => !prices[assetKey(a)]);
-    }
-  } catch {
-    failed = true;
+    await queryPrices(assets, false);
   } finally {
     loading = false;
     updated = Date.now();
     emit();
   }
+}
+function refreshButton(state, label) {
+  return `<button type="button" data-iv="refresh" class="iv-tool" aria-label="${label}" aria-busy="${!!state?.busy}" ${state?.busy ? 'disabled' : ''}>${icon('again')}</button>`;
+}
+function refreshNotice(state) {
+  if (!state) return '';
+  const time = state.time ? `<time aria-label="Son kontrol · ${state.time}">${state.time}</time>` : '';
+  return `<div class="iv-refresh-note ${state.warn ? 'warn' : ''}" role="status" aria-live="polite">
+    ${icon(state.busy ? 'clock' : state.warn ? 'info' : 'check')}<span>${esc(state.text)}</span>${time}</div>`;
+}
+function priceResult(changes, row) {
+  if (!row) {
+    const results = [...changes.values()];
+    const missed = results.filter((x) => ['kept', 'missing'].includes(x)).length;
+    if (missed)
+      return {
+        warn: true,
+        text: missed === results.length ? 'Fiyatlar alınamadı.' : 'Bazı fiyatlar alınamadı.',
+      };
+    return {
+      warn: false,
+      text: results.includes('changed') ? 'Fiyatlar güncellendi.' : 'Fiyatlar değişmedi.',
+    };
+  }
+  const fx = exchangeFor(row.market);
+  const rate = fx && changes.get(assetKey(fx));
+  const price = changes.get(row.key);
+  const warn = ['kept', 'missing'].includes(price) || ['kept', 'missing'].includes(rate);
+  if (price === 'kept' && rate === 'kept') return { warn: true, text: 'Son fiyat ve kur kullanılıyor.' };
+  if (price === 'missing' && rate === 'missing') return { warn: true, text: 'Fiyat ve kur alınamadı.' };
+  const notes = {
+    kept: 'Son fiyat kullanılıyor.',
+    missing: 'Fiyat alınamadı.',
+    changed: 'Fiyat güncellendi.',
+    same: 'Fiyat değişmedi.',
+  };
+  const rateNote = {
+    kept: 'Son kur kullanılıyor.',
+    missing: 'Kur alınamadı.',
+    changed: 'Kur güncellendi.',
+  };
+  return {
+    warn,
+    text: [notes[price] || 'Fiyat kontrol edildi.', rateNote[rate]].filter(Boolean).join(' '),
+  };
 }
 function ring(rows, mini = false) {
   const t = totals(rows),
@@ -113,7 +197,7 @@ function ring(rows, mini = false) {
   return `<div class="iv-split">${graphic}<div>${values.map((r) => line(`<i class="iv-dot" style="background:${hues[r.key]}"></i>${r.name}`, '%' + num((r.value / t.value) * 100, 1))).join('')}</div></div>`;
 }
 function bars(rows) {
-  const data = rows.filter((r) => r.gain != null && r.quantity).sort((a, b) => b.gain - a.gain);
+  const data = rows.filter((r) => r.gain != null && r.quantity);
   const max = Math.max(...data.map((r) => Math.abs(r.gain)), 1);
   return `<div class="iv-bars">${data.map((r) => `<button data-asset="${r.key}" class="${tone(r.gain)}"><span>${assetName(r)}${cryptoMarket(r.market) ? `<small>${markets[r.market]}</small>` : ''}</span><i><b style="width:${(Math.abs(r.gain) / max) * 50}%"></b></i><strong>${sign(r.gain)}</strong></button>`).join('')}</div>`;
 }
@@ -133,11 +217,30 @@ function lastStamp(rows) {
   if (!times.length) return '';
   return 'En eski fiyat · ' + timestamp(Math.min(...times));
 }
+const sortingKey = 'cep-payi-portfolio-sort';
+function savedOrder() {
+  try {
+    const pref = JSON.parse(localStorage.getItem(sortingKey));
+    if (Object.hasOwn(positionSorts, pref?.field) && ['asc', 'desc'].includes(pref.direction))
+      return pref;
+  } catch {}
+  return { field: 'value', direction: 'desc' };
+}
+function orderControls(count, order) {
+  const asc = order.direction === 'asc';
+  const next = asc ? 'azalan' : 'artan';
+  const title = order.field === 'name' ? (asc ? 'A’dan Z’ye' : 'Z’den A’ya') : asc ? 'Artan' : 'Azalan';
+  return `<div class="iv-top iv-sorting"><h3>Varlıklar · ${count}</h3><div class="iv-order">
+    ${choice('assetSort', 'Sıralama Ölçütü', positionSorts, order.field, { compact: true, icons: { value: 'wallet', gain: 'plotline', pct: 'invest', name: 'tag' } })}
+    <button type="button" data-iv="direction" data-direction="${order.direction}" aria-label="Sıralama Yönü · ${title}. ${order.field === 'name' ? (asc ? 'Z’den A’ya' : 'A’dan Z’ye') + ' sırala' : next + ' sıraya geç'}">${icon(asc ? 'sortAsc' : 'sortDesc')}${title}</button>
+   </div></div>`;
+}
 export function portfolio(main, exit) {
   const previousScroll = main.scrollTop;
   let key = '',
     portfolioScroll = 0;
   const pageId = UID();
+  const refreshes = new Map();
   const push = () => history.pushState({ finance: pageId, key }, '');
   const back = () => history.back();
   const add = () => tradeEditor(null, key ? holdings().find((r) => r.key === key) : null);
@@ -160,7 +263,7 @@ export function portfolio(main, exit) {
   window.addEventListener('popstate', pop);
   let market = 'all',
     scope = 'all',
-    sort = 'high',
+    order = savedOrder(),
     chart = 'gain',
     hidden = new Set(),
     stop = () => {};
@@ -174,6 +277,54 @@ export function portfolio(main, exit) {
     window.removeEventListener('quotes', paint);
     window.removeEventListener('popstate', pop);
   }
+  async function renew() {
+    const target = key;
+    if (refreshes.get(target)?.busy) return;
+    const records = holdings();
+    const row = target ? records.find((r) => r.key === target) : null;
+    const assets = withRates(row ? [row] : records.filter((r) => r.quantity));
+    if (!assets.length) return toast('Yenilenecek açık pozisyon yok.');
+    const hasLogo = row && !!logoUrl(row);
+    const state = {
+      busy: true,
+      text: hasLogo
+        ? 'Fiyat ve logo yenileniyor…'
+        : row
+          ? 'Fiyat yenileniyor…'
+          : 'Fiyatlar yenileniyor…',
+    };
+    refreshes.set(target, state);
+    haptic();
+    if (!target) retryMissingLogos();
+    if (!target) for (const [id, previous] of refreshes) if (id && !previous.busy) refreshes.delete(id);
+    const logo = hasLogo ? refreshLogo(row).catch(() => 'missing') : null;
+    paint();
+    const changes = await queryPrices(assets, true);
+    if (!row) updated = Date.now();
+    const result = priceResult(changes, row);
+    Object.assign(state, result);
+    if (hasLogo) state.text += ' Logo kontrol ediliyor…';
+    // Piyasa değerini göstermek için logonun yüklenmesini bekleme.
+    emit();
+    const status = await logo;
+    const logoNote = {
+      updated: 'Logo yenilendi.',
+      kept: 'Kayıtlı logo korundu.',
+      missing: 'Logo bulunamadı.',
+    };
+    state.text = [result.text, logoNote[status]].filter(Boolean).join(' ');
+    state.warn = result.warn || status === 'kept' || status === 'missing';
+    state.busy = false;
+    state.time = new Date().toLocaleTimeString('tr-TR', { timeZone: 'Europe/Istanbul' });
+    if (!sh.closed && key === target) paint();
+  }
+  function updateOrder(field, direction) {
+    order = { field, direction };
+    try {
+      localStorage.setItem(sortingKey, JSON.stringify(order));
+    } catch {}
+    paint();
+  }
   function paint() {
     if (sh.closed) return;
     const all = holdings();
@@ -184,13 +335,13 @@ export function portfolio(main, exit) {
     }
     $('.finance-bar h1', main).textContent = current ? assetName(current) : 'Finans';
     if (current) {
-      positionView(sh, current);
+      positionView(sh, current, refreshes.get(key));
       logos(sh.body);
       return;
     }
 
-    const rows = all
-      .filter(
+    const rows = orderPositions(
+      all.filter(
         (r) =>
           !hidden.has(r.key) &&
           (market === 'all' || r.market === market) &&
@@ -202,14 +353,10 @@ export function portfolio(main, exit) {
             loss: r.gain < 0,
             missing: r.value === null,
           }[scope],
-      )
-      .sort((a, b) =>
-        sort === 'name'
-          ? assetName(a).localeCompare(assetName(b), 'tr')
-          : sort === 'performance'
-            ? (b.pct ?? -Infinity) - (a.pct ?? -Infinity)
-            : (b.value ?? -1) - (a.value ?? -1),
-      );
+      ),
+      order.field,
+      order.direction,
+    );
     const t = totals(rows);
     const filtered = market !== 'all' || scope !== 'all' || hidden.size;
     const kinds = { all: 'Tümü', ...markets },
@@ -225,7 +372,8 @@ export function portfolio(main, exit) {
       ? `<p class="iv-alert">${t.missing} varlığın fiyatı veya kuru eksik. Bu varlıkların ${money(t.allCost - t.cost)} tutarındaki maliyeti getiri hesabına katılmadı.</p>`
       : '';
     sh.body.innerHTML = `<div class="form iv-main">
-   <div class="iv-top"><h3>Portföyüm</h3>${tool('sessions', 'bell', 'Seans Bildirimleri')}${tool('import', 'download', 'Yatırımları İçe Aktar')}${tool('refresh', 'again', 'Fiyatları Yenile')}</div>
+   <div class="iv-top"><h3>Portföyüm</h3>${tool('sessions', 'bell', 'Seans Bildirimleri')}${tool('import', 'download', 'Yatırımları İçe Aktar')}${all.some((r) => r.quantity) ? refreshButton(refreshes.get(''), 'Fiyatları Yenile') : ''}</div>
+   ${refreshNotice(refreshes.get(''))}
    ${
      all.length
        ? `<div class="iv-filters">${choice('market', 'Piyasa', kinds, market, { compact: true, icons: marketIcons })}${choice('scope', 'Durum', status, scope, { compact: true })}<button data-iv="filter" class="iv-filter" aria-label="Varlıkları Filtrele">${icon('sliders')}${hidden.size || ''}</button></div>
@@ -242,8 +390,8 @@ export function portfolio(main, exit) {
         : ''
     }
    </section>
-   <p class="iv-stamp" role="status">${rows.some((x) => x.q?.indicative || x.fx?.indicative) ? 'Kripto para fiyatlarında CoinGecko verileri kullanıldı. ' : ''}${loading ? 'Fiyatlar güncelleniyor…' : (failed ? 'Bazı fiyatlar yenilenemedi. Son veriler gösteriliyor. ' : '') + lastStamp(rows)}</p>
-   <div class="iv-top"><h3>Varlıklar · ${rows.length}</h3>${choice('sort', 'Sıralama', { high: 'Değer', performance: 'Getiri', name: 'Ad' }, sort, { compact: true })}</div>
+   <p class="iv-stamp" role="status">${rows.some((x) => x.q?.indicative || x.fx?.indicative) ? 'Kripto para fiyatlarında CoinGecko verileri kullanıldı. ' : ''}${loading ? 'Fiyatlar güncelleniyor…' : (priceFailed(rows) ? 'Bazı fiyatlar yenilenemedi. ' : '') + lastStamp(rows)}</p>
+   ${orderControls(rows.length, order)}
    <div class="iv-list">${rows.map((r) => `<button data-asset="${r.key}">${assetMark(r)}<span>${assetName(r)}<small>${r.quantity ? num(r.quantity, 8) + ' ' + unit(r) : 'Pozisyon Kapandı'}${cryptoMarket(r.market) ? ' · ' + markets[r.market] : ''}</small></span><span>${r.value == null ? 'Fiyat Bekleniyor' : money(r.value)}<small class="${tone(r.gain)}">${r.quantity ? (r.gain === null ? 'Maliyet · ' + money(r.cost) : sign(r.gain) + ' · ' + pct(r.pct)) : 'Satış · ' + sign(r.realized)}</small></span>${icon('chevR', 'chev')}</button>`).join('')}</div>
    ${!rows.length ? '<p>Bu seçime uyan varlık yok.</p>' : ''}
    ${filtered || !rows.length ? '<button class="pill-btn large" data-iv="reset">Tüm Varlıkları Göster</button>' : ''}
@@ -259,7 +407,14 @@ export function portfolio(main, exit) {
   sh.body.onchange = (e) => {
     if (e.target.dataset.select === 'market') market = e.target.value;
     if (e.target.dataset.select === 'scope') scope = e.target.value;
-    if (e.target.dataset.select === 'sort') sort = e.target.value;
+    if (e.target.dataset.select === 'assetSort') {
+      const field = e.target.value;
+      if (field === order.field) return;
+      return updateOrder(
+        field,
+        field === 'name' ? 'asc' : order.field === 'name' ? 'desc' : order.direction,
+      );
+    }
     paint();
   };
   sh.body.onclick = (e) => {
@@ -277,10 +432,16 @@ export function portfolio(main, exit) {
     if (b.dataset.iv === 'manual') return manualQuote(holdings().find((r) => r.key === key));
     const a = b.dataset.iv;
     if (!a) return;
+    if (a === 'direction') {
+      haptic();
+      updateOrder(order.field, order.direction === 'asc' ? 'desc' : 'asc');
+      $('[data-iv=direction]', sh.body)?.focus({ preventScroll: true });
+      return;
+    }
     if (a === 'sessions') return sessionSettings();
     if (a === 'add') return add();
     if (a === 'import') return importTrades();
-    if (a === 'refresh') return refreshPortfolio(true);
+    if (a === 'refresh') return renew();
     if (a === 'filter')
       return filterList(holdings(), hidden, (items) => {
         hidden = items;
@@ -337,10 +498,11 @@ function toggles(sh) {
     };
 }
 
-function positionView(sh, r) {
+function positionView(sh, r, state) {
   const q = r.q;
   sh.body.innerHTML = `<div class="form iv-main">
-    <div class="iv-top">${assetMark(r)}<h3>${esc(assetTitle(r) || assetName(r))}<small>${markets[r.market]} · ${quoteUnit(r.market)}</small></h3>${tool('refresh', 'again', 'Fiyatları Yenile')}</div>
+    <div class="iv-top">${assetMark(r)}<h3>${esc(assetTitle(r) || assetName(r))}<small>${markets[r.market]} · ${quoteUnit(r.market)}</small></h3>${refreshButton(state, logoUrl(r) ? 'Fiyatı ve Logoyu Yenile' : 'Fiyatı Yenile')}</div>
+    ${refreshNotice(state)}
     <section class="iv-hero"><small>${num(r.quantity, 8)} ${unit(r)}</small><strong>${r.value == null ? 'Fiyat Bekleniyor' : money(r.value)}</strong>
     ${r.quantity && r.value != null ? `<span class="iv-return ${tone(r.gain)}">${sign(r.gain)} <b>${pct(r.pct)}</b></span>` : ''}
     ${r.quantity ? line('Toplam Maliyet', money(r.cost)) + line('Ortalama Birim Maliyeti', face(r.avg, r)) + (exchangeFor(r.market) ? line('TL Bazında Ortalama', num(r.avgTL, 8) + ' TL') : '') : ''}
@@ -353,7 +515,7 @@ function positionView(sh, r) {
      ${q?.ask ? line('Piyasa Satışı', face(q.ask, r)) : ''}
      ${q ? `<p>${caption(q)}</p>` : ''}
      ${exchangeFor(r.market) ? line(quoteUnit(r.market) + '/TL', r.fx ? num(r.fx.price) : 'Alınamadı') + (r.fx ? `<p>${caption(r.fx)}</p>` : '') + (q ? line(quoteUnit(r.market) + ' Bazında Getiri', pct((q.price / r.avg - 1) * 100)) : '') : ''}
-     <p>${failed ? 'Bazı fiyatlar yenilenemedi. ' : ''}Fiyatlar gecikmeli olabilir. ${q?.ask ? 'Değer hesabında piyasanın alış fiyatı kullanılır.' : ''}</p>
+     <p>${priceFailed([r]) ? 'Son sorguda tüm veriler alınamadı. ' : ''}Fiyatlar gecikmeli olabilir. ${q?.ask ? 'Değer hesabında piyasanın alış fiyatı kullanılır.' : ''}</p>
      <button class="pill-btn large" data-iv="manual">Elle Fiyat Gir</button>
     </section>`
         : ''

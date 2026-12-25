@@ -1,8 +1,9 @@
 import { markets, cryptoMarket, assetKey } from './invest.js';
 
-async function publicData(url) {
+async function publicData(url, refresh = false) {
   const response = await fetch(url, {
     credentials: 'omit',
+    cache: refresh ? 'no-store' : 'default',
     referrerPolicy: 'no-referrer',
     signal: AbortSignal.timeout?.(4500),
   });
@@ -36,14 +37,14 @@ export async function coinQuote({ market, symbol }, at, read = publicData) {
 }
 
 // Bazı ağlarda fiyat servislerinden yalnız biri erişilebilir. Cihazda yalnız eksikleri sorgula.
-export async function supplementQuotes(assets, at, prices) {
+export async function supplementQuotes(assets, at, prices, refresh = false) {
   const pending = assets.filter(
     (a) => cryptoMarket(a.market) && (!prices[assetKey(a)] || prices[assetKey(a)].indicative),
   );
   async function run() {
     while (pending.length) {
       const asset = pending.shift();
-      const q = await coinQuote(asset, at).catch(() => null);
+      const q = await coinQuote(asset, at, (url) => publicData(url, refresh)).catch(() => null);
       if (q) prices[assetKey(asset)] = q;
     }
   }
