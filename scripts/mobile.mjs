@@ -20,12 +20,35 @@ const server = createServer(async (req, res) => {
     if (req.url === '/api/market' && process.argv.includes('--invest')) {
       let body = '';
       for await (const chunk of req) body += chunk;
-      const { assets } = JSON.parse(body),
+      const { assets, catalog } = JSON.parse(body),
         prices = {};
-      const values = { THYAO: 312, AAPL: 165, GRA: 5100, CEYREKALTIN: 8450, USD: 42, EUR: 50 };
+      if (catalog) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            rows: catalog === 'bist' ? [['TSTXYZ', 'Deneme Anonim Şirketi']] : [['BTC', 'Bitcoin']],
+          }),
+        );
+        return;
+      }
+      const values = {
+        TSTXYZ: 32.5,
+        'ALTIN.S1': 65.75,
+        BTC: 50000,
+        USDT: 42,
+        ASELS: 320,
+        THYAO: 312,
+        AAPL: 165,
+        GRA: 5100,
+        CEYREKALTIN: 8450,
+        USD: 42,
+        EUR: 50,
+      };
+      if (assets[0]?.symbol === 'THYAO' && assets.length === 1)
+        await new Promise((ok) => setTimeout(ok, 1250));
       for (const a of assets)
         prices[a.market + ':' + a.symbol] = {
-          price: values[a.symbol],
+          price: a.market === 'binancetr' && a.symbol === 'BTC' ? 2110000 : values[a.symbol],
           source: 'Örnek Piyasa',
           at: Date.parse('2027-01-05T18:10:00+03:00'),
         };
@@ -81,6 +104,11 @@ p.on('pageerror', (e) => {
   errors.push(e.message);
   console.log(e.message);
 });
+if (process.argv.includes('--invest'))
+  p.on('response', (r) => {
+    if (r.request().resourceType() === 'image' && r.status() >= 400)
+      console.log('Görsel Bulunamadı', r.status(), new URL(r.url()).pathname.split('/').pop());
+  });
 p.on('console', (m) => {
   if (m.type() === 'error') console.log('Console', m.text().slice(0, 200));
 });

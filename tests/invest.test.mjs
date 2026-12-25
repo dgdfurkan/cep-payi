@@ -10,12 +10,17 @@ import {
   positions,
   totals,
   tradeCents,
+  withRates,
+  unit,
 } from '../web/js/invest.js';
 import { nextSession } from '../web/js/sessions.js';
 import { categoryOf, parseExpense } from '../web/js/parse.js';
 import { firstLink, reconcile } from '../web/js/sync.js';
 import { spokenExpense } from '../worker/siri.js';
-import { pricesFor, sessionSummary } from '../worker/market.js';
+import { supplementQuotes } from '../web/js/coinquotes.js';
+import { readListing, catalog } from '../worker/listings.js';
+import { logoUrl } from '../web/js/logos.js';
+import { pricesFor, sessionSummary, certificateQuote, alternateQuote } from '../worker/market.js';
 const buy = { market: 'bist', symbol: 'thyao.is', price: 100, date: '2025-03-03', quantity: 10 };
 const quote = (price) => ({ price });
 test('Düzeltilen kategori aynı açıklamada öğrenilir, açık ifade önceliklidir ve tercih unutulabilir', () => {
@@ -218,4 +223,231 @@ test('Fiyat isteği yalnız izin verilen varlıkları içerir. Piyasa yanıtsız
   assert.match(result.text, /%5/);
   const past = await pricesFor({ assets: assets.slice(2), at: Date.parse('2025-06-02') });
   assert.deepEqual(past.prices, {});
+});
+
+test('Sertifika tüm yazım biçimlerinde aynı varlıktır ve gram altınla birleştirilmez', () => {
+  for (const symbol of ['altın s1', 'ALTINS1', 'ALTIN.S1', 'ALTIN-S1.IS']) {
+    const t = trade({ ...buy, symbol });
+    assert.equal(assetKey(t), 'bist:ALTIN.S1');
+    assert.equal(unit(t), 'sertifika');
+  }
+  assert.equal(instrument('bist', 'TSTXYZ').symbol, 'TSTXYZ');
+  assert.throws(() => trade({ ...buy, symbol: 'ALTINS1', quantity: 1.2 }), /tam sayı/);
+  assert.throws(() => instrument('bist', 'ALTIN.S2'));
+  const { rows } = importRows([
+    { ...buy, symbol: 'ALTINS1' },
+    { ...buy, symbol: 'ALTIN.S1' },
+    { ...buy, market: 'gold', symbol: 'gram altın' },
+  ]);
+  assert.deepEqual(rows.map(assetKey), ['bist:ALTIN.S1', 'gold:GRA']);
+});
+test('Sertifika fiyatı yalnız doğru başlıktan, açık fiyat ve geçerli İstanbul zamanı ile alınır', () => {
+  const card =
+    '<h1 class="mr">DARPHANE ALTIN SERTIFIKASI (ALTINS1) Hisse Senedi</h1><div class="x unit-price"><div class="data-value"><span></span> 64,19 </div><span>Son: 3 Nisan 2025 12:08</span>';
+  const parsed = certificateQuote(card);
+  assert.equal(parsed.price, 64.19);
+  assert.equal(parsed.at, Date.parse('2025-04-03T09:08:00Z'));
+  for (const bad of [
+    card.replace('ALTINS1', 'GRA'),
+    card.replace('64,19', '64,19 21,55'),
+    card.replace('12:08', '24:03'),
+    card.replace('3 Nisan', '31 Nisan'),
+  ])
+    assert.equal(certificateQuote(bad), undefined);
+});
+test('Alış günleri ve miktarları farklı olduğunda kur ve birim maliyeti ayrı ağırlıklandırılır', () => {
+  const pair = (market, symbol, more) => trade({ ...buy, market, symbol, ...more });
+  const fx = positions([
+    pair('fx', 'USD', { quantity: 100, price: 30 }),
+    pair('fx', 'USD', { date: '2025-04-03', quantity: 300, price: 40 }),
+  ])[0];
+  assert.equal(fx.avgTL, 37.5);
+  const us = positions([
+    pair('us', 'AAPL', { date: '2025-04-02', quantity: 3, price: 120, fx: 40 }),
+    pair('us', 'AAPL', { quantity: 1, price: 100, fx: 30 }),
+  ])[0];
+  assert.deepEqual([us.avg, us.avgTL, us.cost], [115, 4350, 1740000]);
+  const rows = [
+    trade({ ...buy, quantity: 3, price: 30, fee: 1 }),
+    trade({ ...buy, date: '2025-04-02', quantity: 7, price: 40, fee: 2 }),
+    trade({ ...buy, date: '2025-04-03', side: 'sell', quantity: 4, price: 50, fee: 1 }),
+  ];
+  const [a] = positions(rows.reverse());
+  assert.deepEqual([a.quantity, a.avgTL, a.cost, a.realized], [6, 37.3, 22380, 4980]);
+});
+test('İki Binance hesabı ayrı kalır. Aynı borsadaki alışlar işlem gününün USDT kuru ile birleşir', () => {
+  const { rows } = importRows(readFileSync('docs/yatirim-kripto-ornek.json', 'utf8'));
+  assert.equal(rows.length, 4);
+  assert.deepEqual(withRates(rows).map(assetKey), [
+    'bist:ALTIN.S1',
+    'binancetr:USDT',
+    'binance:BTC',
+    'binancetr:BTC',
+  ]);
+  const st = apply(initial(), operation('trade-import', { rows }));
+  assert.equal(st.investments.length, 4);
+  assert.equal(importRows(rows, st.investments).duplicates, 4);
+  const prices = {
+    'binance:BTC': quote(100000),
+    'binancetr:USDT': quote(39),
+    'binancetr:BTC': quote(3750000),
+  };
+  const [, globalBTC, localBTC] = positions(rows, prices);
+  assert.deepEqual(
+    [globalBTC.quantity, globalBTC.avg, globalBTC.avgTL, globalBTC.value, globalBTC.gain],
+    [0.004, 87500, 3285000, 1560000, 246000],
+  );
+  assert.deepEqual([localBTC.quantity, localBTC.avg, localBTC.value], [0.002, 3400000, 750000]);
+  assert.equal(positions(rows, { 'binance:BTC': quote(100000), 'fx:USD': quote(39) })[1].value, null);
+  assert.equal(instrument('Binance TR', 'btc_try').symbol, 'BTC');
+  assert.throws(() => instrument('Binance', 'BTC/TRY'), /borsayla/);
+  assert.throws(() => trade({ ...buy, market: 'binance', symbol: 'BTC' }), /USDT/);
+  assert.equal(
+    tradeCents(
+      trade({
+        ...buy,
+        market: 'binance',
+        symbol: 'SHIB',
+        quantity: 1000000,
+        price: 0.00001234,
+        fx: 40,
+        fee: 0.001,
+      }),
+    ),
+    49364,
+  );
+});
+test('İki kripto piyasasında doğru parite seçilir, geçmişte yalnız seçilen dakikanın açılışı kullanılır', async (t) => {
+  const at = Date.parse('2025-05-02T09:34:00Z');
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const u = new URL(url),
+      pair = u.searchParams.get('symbol'),
+      past = Number(u.searchParams.get('startTime'));
+    const candle = {
+      BTCUSDT: [at, 84000, 0, 0, 85000],
+      BTCTRY: [at, 3250000, 0, 0, 3260000],
+      USDTTRY: [at, 38.37, 0, 0, 38.38],
+    }[pair];
+    if (!candle || (past && Number(u.searchParams.get('endTime')) !== past + 59999))
+      return Response.json([]);
+    return Response.json([candle]);
+  });
+  const assets = withRates([{ market: 'binance', symbol: 'BTC' }]);
+  const from = await pricesFor({ assets, at });
+  assert.equal(from.prices['binance:BTC'].price, 84000);
+  assert.equal(from.prices['binancetr:USDT'].price, 38.37);
+  assert.deepEqual((await pricesFor({ assets, at: at + 60000 })).prices, {});
+  const live = await pricesFor({ assets: [...assets, { market: 'binancetr', symbol: 'BTC' }] });
+  assert.equal(live.prices['binancetr:BTC'].price, 3260000);
+  assert.equal(live.prices['binance:BTC'].price, 85000);
+});
+test('Piyasa dizinleri hisse sınıflarını ayırır, test kayıtlarını ve ters pariteleri göstermez', () => {
+  assert.deepEqual(
+    readListing('bist', String.raw`{\"kapMemberTitle\":\"DENEME A.Ş.\",\"stockCode\":\"ABCDE,ABCDEF\"}`),
+    [
+      ['ABCDE', 'DENEME'],
+      ['ABCDEF', 'DENEME'],
+    ],
+  );
+  assert.deepEqual(
+    readListing(
+      'us',
+      'Symbol|Security Name|Market Category|Test Issue\nAAPL|Apple Inc. - Common Stock|Q|N\nXXXX|Test|Q|Y',
+    ),
+    [['AAPL', 'Apple Inc.']],
+  );
+  assert.deepEqual(
+    readListing(
+      'us',
+      'ACT Symbol|Security Name|Exchange|CQS Symbol|ETF|Round Lot Size|Test Issue\nBRK.B|Berkshire|N|BRKB|N|100|N',
+    ),
+    [['BRK-B', 'Berkshire']],
+  );
+  assert.deepEqual(
+    readListing(
+      'binancetr',
+      JSON.stringify({
+        data: {
+          list: [
+            { quoteAsset: 'TRY', baseAsset: 'BTC' },
+            { quoteAsset: 'USDT', baseAsset: 'ETH' },
+          ],
+        },
+      }),
+    ),
+    [['BTC', '']],
+  );
+  assert.deepEqual(
+    readListing(
+      'binance',
+      JSON.stringify([
+        { symbol: 'BTCUSDT', volume: 3 },
+        { symbol: 'ETHUSDT', volume: 0 },
+        { symbol: 'BTCTRY', volume: 1 },
+      ]),
+    ),
+    [['BTC', '']],
+  );
+});
+test('Logo adreslerinde yalnız geçerli semboller kullanılır. İşlem bilgisi ve not gönderilmez', () => {
+  assert.match(logoUrl({ ...buy, symbol: 'THYAO', note: 'özel' }), /\/THYAO\.png$/);
+  assert.equal(logoUrl({ market: 'us', symbol: 'AAPL' }), 'https://logoapi.sh/ticker/AAPL.png');
+  assert.equal(logoUrl({ market: 'binancetr', symbol: 'BTC' }), 'https://logoapi.sh/crypto/BTC.png');
+  for (const [market, symbol] of [
+    ['bist', 'ALTIN.S1'],
+    ['bist', 'ALTINS1'],
+    ['fx', 'USD'],
+    ['us', '../../ABC'],
+  ])
+    assert.equal(logoUrl({ market, symbol }), '');
+});
+
+test('Servis yanıt vermezse borsaların son listeleri ayrı ayrı kullanılabilir', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }));
+  for (const m of ['binance', 'binancetr']) {
+    const { asOf, rows } = await catalog(m);
+    assert.match(asOf, /^\d{4}-\d{2}-\d{2}$/);
+    const codes = rows.map(([s]) => instrument(m, s).symbol);
+    assert.ok(codes.includes('BTC'));
+    assert.equal(codes.includes('USDT'), m === 'binancetr');
+    assert.equal(new Set(codes).size, codes.length);
+  }
+  await assert.rejects(catalog('fake'));
+});
+test('İkincil fiyat aynı Binance çiftine ve yakın bir zamana ait olmalı, cihazda borsanın verisi önceliklidir', async (t) => {
+  const asset = { market: 'binancetr', symbol: 'BTC' };
+  const current = Date.now() - 30000,
+    last_traded_at = new Date(current).toISOString();
+  const data = {
+    market: { identifier: 'binance' },
+    base: 'BTC',
+    target: 'TRY',
+    last: 2500000,
+    last_traded_at,
+  };
+  const q = alternateQuote(asset, [data]);
+  assert.equal(q.indicative, true);
+  for (const bad of [
+    { target: 'USD' },
+    { target: 'USDT' },
+    { market: { identifier: 'other' } },
+    { last: 0 },
+    { is_stale: true },
+    { is_anomaly: true },
+    { last_traded_at: '2020-01-01' },
+  ]) {
+    assert.equal(alternateQuote(asset, [{ ...data, ...bad }]), undefined);
+  }
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push({ url, options });
+    return Response.json([[current, 2450000, 0, 0, 2500123]]);
+  });
+  const prices = { 'binancetr:BTC': q, 'binance:BTC': quote(80000) };
+  await supplementQuotes([asset, { market: 'binance', symbol: 'BTC' }, buy], undefined, prices);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].options.credentials, 'omit');
+  assert.equal(new URL(calls[0].url).searchParams.get('symbol'), 'BTCTRY');
+  assert.equal(prices['binancetr:BTC'].price, 2500123);
+  assert.equal(prices['binance:BTC'].price, 80000);
 });

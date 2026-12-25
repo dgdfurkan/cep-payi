@@ -1,3 +1,4 @@
+import { supplementQuotes } from './coinquotes.js';
 import { apply, initial, operation } from './domain.js';
 const subscribers = new Set();
 export const onRecord = (fn) => {
@@ -103,7 +104,11 @@ async function request(path, data = {}, token = record.token) {
     });
   return result;
 }
-export const marketQuotes = (assets, at) => request('market', { assets, at }, '');
+export const marketCatalog = (market) => request('market', { catalog: market }, '');
+export async function marketQuotes(assets, at) {
+  const { prices } = await request('market', { assets, at }, '');
+  return supplementQuotes(assets, at, prices);
+}
 export async function startLink() {
   const link = await request('link/start');
   await change((r) => {

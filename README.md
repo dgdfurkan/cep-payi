@@ -18,7 +18,9 @@ Görsellerde örnek kayıtlar kullanıldı. Uygulama boş başlar. [Harcama tasl
 
 ## Finans ve Portföy
 
-**Bütçe → Finans · Portföyüm → Ekle** yolunu izle. İşlem yönünü, tarihi, İstanbul saatini, miktarı, gerçekleşen birim fiyatı ve varsa komisyonu gir. Aldığın varlığa dokunarak yeni alış veya satış ekleyebilirsin. Geçmişteki bir işlemi düzenlemek ya da silmek için işlem satırına dokun. Yatırım kayıtları harcama limitlerini ve gelir gider raporlarını etkilemez.
+**Bütçe → Finans · Portföyüm** seçeneği ayrı bir sayfa açar. Sağ üstteki **Yatırım Ekle** düğmesine dokun. Piyasayı seç, şirketin adını ara veya listeden varlığa dokun. Yıldızla işaretlediğin varlıklar bu cihazdaki listenin başına gelir. Daha önce işlem yaptıkların da ayrı bir bölümde görünür.
+
+İşlem yönünü, tarihi, İstanbul saatini, miktarı, gerçekleşen birim fiyatı ve varsa komisyonu gir. Fiyat kartında şirket adı, kaynak ve veri zamanı görünür. **Fiyatı Kullan** ile karttaki fiyatı forma aktarabilirsin. Veri sonradan gelirse seçtiğin varlık ve yazdığın fiyat korunur. Aldığın varlığa dokunarak yeni alış veya satış ekleyebilirsin. Geçmişteki bir işlemi düzenlemek ya da silmek için işlem satırına dokun. Yatırım kayıtları harcama limitlerini ve gelir gider raporlarını etkilemez.
 
 <p>
   <img src="docs/ekranlar/finans.png" alt="Örnek portföyün kâr ve zararı" width="30%">
@@ -26,6 +28,17 @@ Görsellerde örnek kayıtlar kullanıldı. Uygulama boş başlar. [Harcama tasl
   <img src="docs/ekranlar/yatirim-ekle.png" alt="Örnek avro alımı" width="30%">
 </p>
 
+<p>
+  <img src="docs/ekranlar/hisse-ara.png" alt="Şirket logolarıyla hisse seçimi" width="30%">
+  <img src="docs/ekranlar/altin-sertifikasi.png" alt="Darphane Altın Sertifikası alışı" width="30%">
+  <img src="docs/ekranlar/bitcoin.png" alt="Binance üzerinden örnek Bitcoin alışı" width="30%">
+</p>
+
+* **Hisse Arama** için [KAP](https://www.kap.org.tr/tr/bist-sirketler) ve [Nasdaq Trader](https://www.nasdaqtrader.com/trader.aspx?id=symboldirdefs) listelerinden yararlanılır. Sık kullanılan seçenekler hemen açılır. Arama cihazda yapılır. Listeler bir gün boyunca cihazda saklanır.
+* **Şirket Logoları** için [BIST simgeleri](https://github.com/ahmeterenodaci/Istanbul-Stock-Exchange--BIST--including-symbols-and-logos), [Logo API](https://github.com/logoapi/logo-api) ve [Kripto Para Simgeleri](https://github.com/spothq/cryptocurrency-icons) kullanılır. Ekrana yaklaşan logolar arka planda, aynı anda en çok dört istekle yüklenir. Simgeler bir hafta önbellekte kalabilir. Görsel bulunamazsa hisse kodunun ilk harfleri veya varlığın simgesi görünür. Görsel sağlayıcısı IP adresini ve istenen sembolü görebilir. Miktar, maliyet, not ve hesap bilgileri gönderilmez.
+* **ALTIN.S1** için BIST altında `Darphane`, `ALTINS1` veya `Altın S1` ara. [Darphane Altın Sertifikası](https://borsaistanbul.com/katilim-finans/darphane-altin-sertifikasi) adetle izlenir. Güncel değer için [Mynet Finans](https://finans.mynet.com/borsa/hisseler/altins1-darphane-altin-sertifikasi/) üzerindeki gecikmeli işlem fiyatı kullanılır. Gram altın ayrı izlenir. Geçmiş sertifika işleminin fiyatını dekontundan gir.
+* **Kripto Paralar** için [Binance](https://developers.binance.com/en/docs/products/spot/rest-api) işlemlerini USDT, [Binance TR](https://www.binance.tr/apidocs/) işlemlerini TL olarak gir. Her borsanın miktarı ve maliyeti ayrı hesaplanır. Binance işlemleri için USDT/TL kuru kullanılır. Geçmişe dönük fiyat, varsa seçilen dakikanın açılışıdır. Borsaya doğrudan istek gerektiğinde tarayıcı sembolü ve varsa işlem dakikasını iletir. Hesap bağlantısı gerekmez.
+* **Fiyat Kaynağı** olarak borsa verisi önceliklidir. Sunucu borsaya ulaşamadığında güncel fiyat için [CoinGecko’daki Binance çiftleri](https://docs.coingecko.com/reference/exchanges-id-tickers) kullanılabilir. Bunlar kaynak adıyla gösterilir. Cihaz borsadan ek veri alabilir. Telegram yalnızca sunucunun erişebildiği fiyatları kullanır. Borsa listesi alınamazsa **Kayıtlı Liste** açılır. Bu listeyi yenilemek için `node scripts/coin-list.mjs` komutu kullanılır.
 * **Kâr / Zarar** eldeki miktarın TL değerinden kalan alış maliyetini çıkarır. Yüzde hesabında bu fark kalan alış maliyetine bölünür. Komisyon alışta maliyete eklenir, satışta tutardan düşülür. Kısmi satışta eldeki miktarın ağırlıklı ortalama maliyeti esas alınır. İşlemler tarih ve saat sırasına göre, aynı dakika içindeyse önce alışlar işlenir. Satışla gerçekleşen sonuç ayrı gösterilir. Temettü, bölünme ve vergiler kendiliğinden eklenmez.
 * **Dağılım** seçili varlıkların TL değerlerini esas alır. Piyasayı, pozisyon durumunu veya tek tek varlıkları seçtiğinde toplamlar, grafik ve liste birlikte değişir. Alış fiyatıyla güncel fiyat ayrı saklanır. ABD hisselerinde maliyet işlem kuruyla, güncel değer son USD/TL kuruyla hesaplanır. Varlık ayrıntısında dolar bazında getiri de görünür.
 * **Fiyatlar** gecikmeli olabilir. Hisseler için [Yahoo Finance](https://finance.yahoo.com/), altın ve döviz için [Trunçgil Finans](https://finans.truncgil.com/), geçmiş ve bazı günlük kurlar için [Frankfurter](https://frankfurter.dev/) kullanılır. Altın ve dövizin TL değeri piyasanın alış fiyatına dayanır. Alış işlemi için gösterilen piyasa satış fiyatı yalnızca referanstır. İşlem fiyatını ve kuru kendi dekontuna göre kontrol et.
@@ -34,16 +47,16 @@ Görsellerde örnek kayıtlar kullanıldı. Uygulama boş başlar. [Harcama tasl
 
 ### Geçmiş Yatırımları İçe Aktarma
 
-**Ayarlar → Finans → Yatırımları İçe Aktar** bölümüne [örnek JSON listesindeki](docs/yatirim-ornek.json) yapıda en fazla 250 işlem yapıştır. Örnekteki tutarlar temsilîdir. **Önizle** ile yeni kayıtları ve atlanan tekrarları kontrol et. **Ekle** ile onayla. Hatalı satırda tüm aktarım durur. Kişisel JSON dosyanı herkese açık depoya koyma.
+**Ayarlar → Finans → Yatırımları İçe Aktar** bölümüne [örnek JSON listesindeki](docs/yatirim-ornek.json) yapıda en fazla 250 işlem yapıştır. [Sertifika ve kripto para örneği](docs/yatirim-kripto-ornek.json) iki farklı tarihteki Bitcoin alışlarını ve Binance TR’deki ayrı işlemi de içerir. Örneklerdeki tutarlar temsilîdir. **Önizle** ile yeni kayıtları ve atlanan tekrarları kontrol et. **Ekle** ile onayla. Hatalı satırda tüm aktarım durur. Kişisel JSON dosyanı herkese açık depoya koyma.
 
 | Alan | Değer |
 | --- | --- |
-| `market`, `symbol` | `bist` ve `THYAO`, `us` ve `AAPL`, `fx` ve `USD`, `gold` ve `GRA` veya `CEYREKALTIN` gibi |
+| `market`, `symbol` | `bist` için `THYAO` veya `ALTIN.S1`, `us` için `AAPL`, `fx` için `USD`, `gold` için `GRA` veya `CEYREKALTIN`, `binance` ya da `binancetr` için `BTC` gibi |
 | `date`, `time` | `2025-06-10` ve `11:24`. Saat verilmezse `00:00` |
 | `side` | `buy` alış, `sell` satış. Varsayılan işlem alış |
-| `quantity`, `price` | Miktar ve birim fiyat. Fizikî altınlarda gram dışındaki miktarlar tam adet |
-| `fee`, `fx` | Komisyon isteğe bağlıdır. ABD hisselerinde fiyat ve komisyon USD, zorunlu `fx` değeri işlem anındaki USD/TL kurudur |
-| `ref`, `note` | İsteğe bağlı benzersiz işlem referansı ve not. Aynı dakika içinde aynı tutardaki farklı işlemler için ayrı referanslar kullan |
+| `quantity`, `price` | Miktar ve birim fiyat. Sertifika ve gram dışındaki fizikî altın türlerinde miktar tam sayı olmalı |
+| `fee`, `fx` | Komisyon isteğe bağlıdır. ABD hisselerinde fiyat ve komisyon USD, zorunlu `fx` değeri işlem anındaki USD/TL kurudur. Binance için birim USDT, `fx` değeri USDT/TL kurudur. Binance TR için birim TL’dir |
+| `ref`, `note` | Her piyasa içinde benzersiz, isteğe bağlı işlem referansı ve not. Aynı dakika içinde aynı tutardaki farklı işlemler için ayrı referanslar kullan |
 
 ### Seans Bildirimleri
 
@@ -95,6 +108,10 @@ Ocak 2027 örneğindeki iki gelir ve 50 harcama yalnızca bellekte oluşturulur.
 Başlangıç **1 Ocak 2027**, maaş günü **her ayın 5’i**. Tarihler İstanbul saatine göre, tutarlar tam sayı kuruş olarak işlenir. Hafta pazartesi başlar. Aylık limit varsayılan olarak ayın ilk günü yenilenir. Maaş dönemini seçersen ilk dönem 1 ile 4 Ocak arasını, sonraki dönem 5 Ocak ile 4 Şubat arasını kapsar. Başlangıçtan önceki denemeler ilk döneme katılmaz. Maaş günü yalnızca dönemi belirler. Otomatik gelir kaydı veya banka bağlantısı yoktur.
 
 ## Harcama Analizi
+
+**Hareketler** ekranında günün dört zaman dilimini, haftanın yedi gününü veya aylık harcama takvimini görebilirsin. Takvimde bir güne dokunduğunda o günün toplamı ve saat sırasına göre işlemler açılır. Düzenlemek için işleme, o tarihe yeni kayıt eklemek için **Ekle** düğmesine dokun. **Özet** ekranında **Saatler**, **Günler** veya **Takvim** bölümünde aynı görünümü filtrelerine göre inceleyebilirsin.
+
+[Harcama Takvimi](docs/ekranlar/ay-takvim.png) · [Gün Özeti](docs/ekranlar/gun-karti.png)
 
 <p>
   <img src="docs/ekranlar/pasta.png" alt="Aylık harcamaların kategorilere göre payı" width="30%">

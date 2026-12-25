@@ -1,5 +1,12 @@
 // Satır içi SVG ikonlar (24×24, çizgi). currentColor ile renklenir.
 const P = {
+  coin: '<circle cx="12" cy="12" r="9.6"/><path d="M8 7.5h5.4a2.25 2.25 0 0 1 0 4.5H9.8h4a2.25 2.25 0 0 1 0 4.5H8m1.8-9v9m1.4-11V7m2.3-1.5V7m-2.3 10v1.5m2.3-1.5v1.5"/>',
+  star: '<path d="m12 2.8 2.92 5.96 6.58.96-4.75 4.62 1.12 6.53L12 17.78l-5.87 3.09 1.12-6.53L2.5 9.72l6.58-.96Z"/>',
+  receipt: '<path d="M5 21V3l3 1.7L12 3l4 1.7L19 3v18l-3-1.7L12 21l-4-1.7ZM9 9h6m-6 4h4"/>',
+  slidersH:
+    '<path d="M3 6h6m4 0h8M3 18h11m4 0h3"/><circle cx="11" cy="6" r="2"/><circle cx="16" cy="18" r="2"/>',
+  buyAsset: '<path d="M5 3v10m-3-3 3 3 3-3M4 20l5-5 3 2 9-9m-5 0h5v5"/>',
+  sellAsset: '<path d="M5 13V3L2 6m3-3 3 3M4 20l5-5 3 2 9-9m-5 0h5v5"/>',
   exchange:
     '<path d="m2 8 10-5 10 5H2ZM5 11v6m4.7-6v6m4.6-6v6m4.7-6v6M3 20h18"/><circle cx="12" cy="6" r=".5"/>',
   bullion: '<path d="M9 5h6l2 6H7l2-6ZM4 13h6l2 6H2l2-6Zm10 0h6l2 6H12l2-6Z"/>',

@@ -1,20 +1,22 @@
 import { $, $$, sheet, esc, toast, haptic, confirmDanger, copyText } from './ui.js';
+import { logos } from './logos.js';
+import { chooseAsset, assetTitle, assetMark } from './assetpicker.js';
+import { openTrade } from './tradeform.js';
 import { icon } from './icons.js';
 import { model, marketQuotes, save, onRecord, connection } from './store.js';
-import { choice, picker, fieldName } from './controls.js';
+import { choice, fieldName } from './controls.js';
 import { now, UID, short, money, learningKey, label } from './domain.js';
 import {
   assetKey,
+  cryptoMarket,
+  quoteUnit,
+  exchangeFor,
+  withRates,
   assetName,
   marketIcons,
   markets,
-  metals,
-  currencies,
   decimal,
   tradeKey,
-  tradeCents,
-  instrument,
-  trade,
   positions,
   totals,
   importRows,
@@ -22,13 +24,21 @@ import {
 } from './invest.js';
 import { sessions, nextSession } from './sessions.js';
 
-const hues = { bist: '#15b88b', us: '#648cfd', gold: '#ecad40', fx: '#b286ef' };
+const hues = {
+  binance: '#e08a33',
+  binancetr: '#ca5487',
+  bist: '#15b88b',
+  us: '#648cfd',
+  gold: '#ecad40',
+  fx: '#b286ef',
+};
 const num = (n, places = 6) => n.toLocaleString('tr-TR', { maximumFractionDigits: places });
 const pct = (n) => (n == null ? '' : (n > 0 ? '+' : n < 0 ? '−' : '') + '%' + num(Math.abs(n), 2));
 const sign = (n) => (n > 0 ? '+' : '') + money(n);
 const tone = (n) => (n === null || n === 0 ? '' : n < 0 ? 'iv-down' : 'iv-up');
-const face = (n, t) => num(n, 8) + (t.market === 'us' ? ' USD' : ' TL');
-const display = (n) => (n === undefined ? '' : String(n).replace('.', ','));
+const face = (n, t) => num(n, 8) + ' ' + quoteUnit(t.market);
+const display = (n) =>
+  n === undefined ? '' : n.toLocaleString('tr-TR', { maximumFractionDigits: 8, useGrouping: false });
 const timestamp = (at, daily = false) => short(now(at).date, true) + (daily ? '' : ' · ' + now(at).time);
 const caption = (q) => esc(q.source) + ' · ' + timestamp(q.at, q.daily || q.source.includes('Günlük'));
 const trades = () => model().investments || [];
@@ -56,12 +66,8 @@ function cache(prices) {
 const holdings = () => positions(trades(), quotes);
 const emit = () => window.dispatchEvent(new Event('quotes'));
 export async function refreshPortfolio(force = false) {
-  const assets = holdings()
-    .filter((r) => r.quantity)
-    .map(({ market, symbol }) => ({ market, symbol }));
+  const assets = withRates(holdings().filter((r) => r.quantity));
   if (!assets.length || loading) return;
-  if (assets.some((a) => a.market === 'us') && !assets.some((a) => assetKey(a) === 'fx:USD'))
-    assets.unshift({ market: 'fx', symbol: 'USD' });
   const key = assets.map(assetKey).sort().join(',');
   if (!force && key === requested && Date.now() - updated < 120000) return;
   updated = Date.now();
@@ -109,14 +115,14 @@ function ring(rows, mini = false) {
 function bars(rows) {
   const data = rows.filter((r) => r.gain != null && r.quantity).sort((a, b) => b.gain - a.gain);
   const max = Math.max(...data.map((r) => Math.abs(r.gain)), 1);
-  return `<div class="iv-bars">${data.map((r) => `<button data-asset="${r.key}" class="${tone(r.gain)}"><span>${assetName(r)}</span><i><b style="width:${(Math.abs(r.gain) / max) * 50}%"></b></i><strong>${sign(r.gain)}</strong></button>`).join('')}</div>`;
+  return `<div class="iv-bars">${data.map((r) => `<button data-asset="${r.key}" class="${tone(r.gain)}"><span>${assetName(r)}${cryptoMarket(r.market) ? `<small>${markets[r.market]}</small>` : ''}</span><i><b style="width:${(Math.abs(r.gain) / max) * 50}%"></b></i><strong>${sign(r.gain)}</strong></button>`).join('')}</div>`;
 }
 export function portfolioCard() {
   const rows = holdings().filter((r) => r.quantity),
     t = totals(rows);
   return `<button class="iv-card" data-act="portfolio"><span><small>${icon('invest')}Finans · Portföyüm ${icon('chevR')}</small>
  <strong>${t.priced ? money(t.value) : rows.length ? money(t.allCost) : 'Yatırımlarım'}</strong>
- <span>${t.priced ? sign(t.gain) + ' · ' + pct(t.pct) + (t.missing ? ' · Kısmi' : '') : rows.length ? 'Toplam Maliyet · ' + (loading ? 'Güncelleniyor' : 'Fiyat bekleniyor') : trades().length ? 'İşlem geçmişini gör' : 'Hisse, altın veya döviz ekle'}</span>
+ <span>${t.priced ? sign(t.gain) + ' · ' + pct(t.pct) + (t.missing ? ' · Kısmi' : '') : rows.length ? 'Toplam Maliyet · ' + (loading ? 'Güncelleniyor' : 'Fiyat bekleniyor') : trades().length ? 'İşlem geçmişini gör' : 'Hisse, kripto para, altın veya döviz ekle'}</span>
  </span>${ring(rows, true)}</button>`;
 }
 function lastStamp(rows) {
@@ -127,7 +133,31 @@ function lastStamp(rows) {
   if (!times.length) return '';
   return 'En eski fiyat · ' + timestamp(Math.min(...times));
 }
-export function portfolio() {
+export function portfolio(main, exit) {
+  const previousScroll = main.scrollTop;
+  let key = '',
+    portfolioScroll = 0;
+  const pageId = UID();
+  const push = () => history.pushState({ finance: pageId, key }, '');
+  const back = () => history.back();
+  const add = () => tradeEditor(null, key ? holdings().find((r) => r.key === key) : null);
+  const pop = (event) => {
+    if (event.state?.finance !== pageId) {
+      dispose();
+      exit(previousScroll);
+      return;
+    }
+    key = event.state.key;
+    paint();
+    main.scrollTop = key ? 0 : portfolioScroll;
+  };
+  main.innerHTML = `<header class="appbar finance-bar"><button class="round" data-fin-back aria-label="Geri">${icon('chevL')}</button><h1>Finans</h1><button class="round" data-fin-add aria-label="Yatırım Ekle">${icon('plus')}</button></header><div class="finance-page"></div>`;
+  main.scrollTop = 0;
+  const sh = { body: $('.finance-page', main), closed: false };
+  $('[data-fin-back]', main).onclick = back;
+  $('[data-fin-add]', main).onclick = add;
+  push();
+  window.addEventListener('popstate', pop);
   let market = 'all',
     scope = 'all',
     sort = 'high',
@@ -137,20 +167,28 @@ export function portfolio() {
   const interval = setInterval(() => {
     if (!document.hidden) refreshPortfolio();
   }, 125000);
-  const sh = sheet({
-    title: 'Finans',
-    left: 'Kapat',
-    right: 'Ekle',
-    onRight: () => tradeEditor(),
-    onClose: () => {
-      clearInterval(interval);
-      stop();
-      window.removeEventListener('quotes', paint);
-    },
-  });
+  function dispose() {
+    sh.closed = true;
+    clearInterval(interval);
+    stop();
+    window.removeEventListener('quotes', paint);
+    window.removeEventListener('popstate', pop);
+  }
   function paint() {
     if (sh.closed) return;
     const all = holdings();
+    const current = all.find((x) => x.key === key);
+    if (key && !current) {
+      back();
+      return;
+    }
+    $('.finance-bar h1', main).textContent = current ? assetName(current) : 'Finans';
+    if (current) {
+      positionView(sh, current);
+      logos(sh.body);
+      return;
+    }
+
     const rows = all
       .filter(
         (r) =>
@@ -204,18 +242,19 @@ export function portfolio() {
         : ''
     }
    </section>
-   <p class="iv-stamp" role="status">${loading ? 'Fiyatlar güncelleniyor…' : (failed ? 'Bazı fiyatlar yenilenemedi. Son veriler gösteriliyor. ' : '') + lastStamp(rows)}</p>
+   <p class="iv-stamp" role="status">${rows.some((x) => x.q?.indicative || x.fx?.indicative) ? 'Kripto para fiyatlarında CoinGecko verileri kullanıldı. ' : ''}${loading ? 'Fiyatlar güncelleniyor…' : (failed ? 'Bazı fiyatlar yenilenemedi. Son veriler gösteriliyor. ' : '') + lastStamp(rows)}</p>
    <div class="iv-top"><h3>Varlıklar · ${rows.length}</h3>${choice('sort', 'Sıralama', { high: 'Değer', performance: 'Getiri', name: 'Ad' }, sort, { compact: true })}</div>
-   <div class="iv-list">${rows.map((r) => `<button data-asset="${r.key}">${badge(r)}<span>${assetName(r)}<small>${r.quantity ? num(r.quantity, 8) + ' ' + unit(r) : 'Pozisyon Kapandı'}</small></span><span>${r.value == null ? 'Fiyat Bekleniyor' : money(r.value)}<small class="${tone(r.gain)}">${r.quantity ? (r.gain === null ? 'Maliyet · ' + money(r.cost) : sign(r.gain) + ' · ' + pct(r.pct)) : 'Satış · ' + sign(r.realized)}</small></span>${icon('chevR', 'chev')}</button>`).join('')}</div>
+   <div class="iv-list">${rows.map((r) => `<button data-asset="${r.key}">${assetMark(r)}<span>${assetName(r)}<small>${r.quantity ? num(r.quantity, 8) + ' ' + unit(r) : 'Pozisyon Kapandı'}${cryptoMarket(r.market) ? ' · ' + markets[r.market] : ''}</small></span><span>${r.value == null ? 'Fiyat Bekleniyor' : money(r.value)}<small class="${tone(r.gain)}">${r.quantity ? (r.gain === null ? 'Maliyet · ' + money(r.cost) : sign(r.gain) + ' · ' + pct(r.pct)) : 'Satış · ' + sign(r.realized)}</small></span>${icon('chevR', 'chev')}</button>`).join('')}</div>
    ${!rows.length ? '<p>Bu seçime uyan varlık yok.</p>' : ''}
    ${filtered || !rows.length ? '<button class="pill-btn large" data-iv="reset">Tüm Varlıkları Göster</button>' : ''}
    <p>Değerler TL cinsindendir. Kâr ve zarar, eldeki varlıkların komisyon dâhil ortalama maliyetine göre hesaplanır. Satış sonuçları ayrı gösterilir. Fiyatlar gecikmeli olabilir.</p>`
-       : `<section class="iv-empty"><div>${ring([], true)}</div><h3>İlk Yatırımını Ekle</h3><p>Hisselerini, altınlarını ve dövizlerini maliyetleriyle takip et. Geçmiş işlemlerini tek seferde içe aktarabilirsin.</p></section>`
+       : `<section class="iv-empty"><div>${ring([], true)}</div><h3>İlk Yatırımını Ekle</h3><p>Hisselerini, kripto paralarını, altınlarını ve dövizlerini maliyetleriyle takip et. Geçmiş işlemlerini tek seferde içe aktarabilirsin.</p></section>`
    }
    <button class="big-btn" data-iv="add">${icon('plus')}Yatırım Ekle</button>
    <button class="pill-btn large" data-iv="import">JSON ile İçe Aktar</button>
    <p>Yatırım işlemleri harcama limitini ve harcama raporlarını etkilemez.</p>
   </div>`;
+    logos(sh.body);
   }
   sh.body.onchange = (e) => {
     if (e.target.dataset.select === 'market') market = e.target.value;
@@ -226,11 +265,20 @@ export function portfolio() {
   sh.body.onclick = (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.asset) return positionView(b.dataset.asset);
+    if (b.dataset.asset) {
+      portfolioScroll = main.scrollTop;
+      key = b.dataset.asset;
+      push();
+      paint();
+      main.scrollTop = 0;
+      return;
+    }
+    if (b.dataset.trade) return tradeEditor(trades().find((t) => t.id === b.dataset.trade));
+    if (b.dataset.iv === 'manual') return manualQuote(holdings().find((r) => r.key === key));
     const a = b.dataset.iv;
     if (!a) return;
     if (a === 'sessions') return sessionSettings();
-    if (a === 'add') return tradeEditor();
+    if (a === 'add') return add();
     if (a === 'import') return importTrades();
     if (a === 'refresh') return refreshPortfolio(true);
     if (a === 'filter')
@@ -259,6 +307,13 @@ export function portfolio() {
   window.addEventListener('quotes', paint);
   paint();
   refreshPortfolio();
+  return {
+    add,
+    close() {
+      dispose();
+      if (history.state?.finance === pageId) history.go(key ? -2 : -1);
+    },
+  };
 }
 function filterList(rows, hidden, done) {
   const sh = sheet({
@@ -269,8 +324,9 @@ function filterList(rows, hidden, done) {
       done(new Set($$('[data-key][aria-checked=false]', sh.body).map((b) => b.dataset.key)));
       sh.close();
     },
-    body: `<div class="form"><p>Seçtiğin varlıklar toplamda, grafikte ve listede birlikte gösterilir.</p><div class="fields">${rows.map((r) => `<button class="field" role="switch" data-key="${r.key}" aria-checked="${!hidden.has(r.key)}">${badge(r)}${assetName(r)}<i class="switch"></i></button>`).join('')}</div></div>`,
+    body: `<div class="form"><p>Seçtiğin varlıklar toplamda, grafikte ve listede birlikte gösterilir.</p><div class="fields">${rows.map((r) => `<button class="field" role="switch" data-key="${r.key}" aria-checked="${!hidden.has(r.key)}">${assetMark(r)}${assetName(r)}${cryptoMarket(r.market) ? ' · ' + markets[r.market] : ''}<i class="switch"></i></button>`).join('')}</div></div>`,
   });
+  logos(sh.body);
   toggles(sh);
 }
 function toggles(sh) {
@@ -281,32 +337,13 @@ function toggles(sh) {
     };
 }
 
-function positionView(key) {
-  let stop = () => {};
-  const sh = sheet({
-    title: assetName(holdings().find((r) => r.key === key)),
-    left: 'Kapat',
-    right: 'Ekle',
-    onRight: () =>
-      tradeEditor(
-        null,
-        holdings().find((r) => r.key === key),
-      ),
-    onClose: () => {
-      stop();
-      window.removeEventListener('quotes', paint);
-    },
-  });
-  function paint() {
-    if (sh.closed) return;
-    const r = holdings().find((a) => a.key === key);
-    if (!r) return sh.close();
-    const q = r.q;
-    sh.body.innerHTML = `<div class="form iv-main">
-    <div class="iv-top">${badge(r)}<h3>${markets[r.market]}</h3>${tool('refresh', 'again', 'Fiyatları Yenile')}</div>
+function positionView(sh, r) {
+  const q = r.q;
+  sh.body.innerHTML = `<div class="form iv-main">
+    <div class="iv-top">${assetMark(r)}<h3>${esc(assetTitle(r) || assetName(r))}<small>${markets[r.market]} · ${quoteUnit(r.market)}</small></h3>${tool('refresh', 'again', 'Fiyatları Yenile')}</div>
     <section class="iv-hero"><small>${num(r.quantity, 8)} ${unit(r)}</small><strong>${r.value == null ? 'Fiyat Bekleniyor' : money(r.value)}</strong>
     ${r.quantity && r.value != null ? `<span class="iv-return ${tone(r.gain)}">${sign(r.gain)} <b>${pct(r.pct)}</b></span>` : ''}
-    ${r.quantity ? line('Toplam Maliyet', money(r.cost)) + line('Ortalama Birim Maliyeti', face(r.avg, r)) : ''}
+    ${r.quantity ? line('Toplam Maliyet', money(r.cost)) + line('Ortalama Birim Maliyeti', face(r.avg, r)) + (exchangeFor(r.market) ? line('TL Bazında Ortalama', num(r.avgTL, 8) + ' TL') : '') : ''}
     ${line('Gerçekleşen Kâr / Zarar', sign(r.realized), tone(r.realized))}
     </section>
     ${
@@ -315,7 +352,7 @@ function positionView(key) {
      ${line(q?.ask ? 'Piyasa Alışı' : 'Son Fiyat', q ? face(q.price, r) : 'Alınamadı')}
      ${q?.ask ? line('Piyasa Satışı', face(q.ask, r)) : ''}
      ${q ? `<p>${caption(q)}</p>` : ''}
-     ${r.market === 'us' ? line('USD/TL', r.fx ? num(r.fx.price) : 'Alınamadı') + (r.fx ? `<p>${caption(r.fx)}</p>` : '') + (q ? line('Dolar Bazında Getiri', pct((q.price / r.avg - 1) * 100)) : '') : ''}
+     ${exchangeFor(r.market) ? line(quoteUnit(r.market) + '/TL', r.fx ? num(r.fx.price) : 'Alınamadı') + (r.fx ? `<p>${caption(r.fx)}</p>` : '') + (q ? line(quoteUnit(r.market) + ' Bazında Getiri', pct((q.price / r.avg - 1) * 100)) : '') : ''}
      <p>${failed ? 'Bazı fiyatlar yenilenemedi. ' : ''}Fiyatlar gecikmeli olabilir. ${q?.ask ? 'Değer hesabında piyasanın alış fiyatı kullanılır.' : ''}</p>
      <button class="pill-btn large" data-iv="manual">Elle Fiyat Gir</button>
     </section>`
@@ -325,15 +362,6 @@ function positionView(key) {
     <div class="iv-list">${r.rows.map((t) => `<button data-trade="${t.id}"><span>${t.side === 'buy' ? 'Alış' : 'Satış'} · ${num(t.quantity, 8)} ${unit(t)}<small>${short(t.date, true)} · ${t.time}</small></span><span>${face(t.price, t)}<small>Birim Fiyat</small></span>${icon('chevR', 'chev')}</button>`).join('')}</div>
     <p>Düzenlemek veya silmek için işlemin üzerine dokun.</p>
   </div>`;
-    $('[data-iv=refresh]', sh.body).onclick = () => refreshPortfolio(true);
-    const manual = $('[data-iv=manual]', sh.body);
-    if (manual) manual.onclick = () => manualQuote(r);
-    for (const b of $$('[data-trade]', sh.body))
-      b.onclick = () => tradeEditor(r.rows.find((t) => t.id === b.dataset.trade));
-  }
-  stop = onRecord(paint);
-  window.addEventListener('quotes', paint);
-  paint();
 }
 const numberField = (key, glyph, name, value, suffix = '') =>
   `<label class="field">${fieldName(glyph, name)}<input data-num="${key}" aria-label="${name}" inputmode="decimal" autocomplete="off" placeholder="0" value="${display(value)}"><b>${suffix}</b></label>`;
@@ -343,15 +371,15 @@ function manualQuote(r) {
     right: 'Uygula',
     full: false,
     body: `<div class="form">
- <div class="fields">${numberField('price', 'invest', 'Birim Fiyat', r.q?.price, r.market === 'us' ? 'USD' : 'TL')}
- ${r.market === 'us' ? numberField('fx', 'currency', 'USD/TL', r.fx?.price) : ''}</div>
- <p>Bu cihazda bir sonraki piyasa güncellemesine kadar geçerlidir. Alış maliyetin değişmez. Dolar kuru tüm dolar varlıklarını etkiler.</p></div>`,
+ <div class="fields">${numberField('price', 'invest', 'Birim Fiyat', r.q?.price, quoteUnit(r.market))}
+ ${exchangeFor(r.market) ? numberField('fx', 'currency', quoteUnit(r.market) + '/TL', r.fx?.price) : ''}</div>
+ <p>Bu cihazda bir sonraki piyasa güncellemesine kadar geçerlidir. Alış maliyetin değişmez. Girdiğin kur aynı para birimindeki diğer varlıklara da uygulanır.</p></div>`,
     onRight: () => {
       const prices = {};
       for (const field of $$('[data-num]', sh.body)) {
         const price = decimal(field.value);
         if (!(price > 0 && price < 1e10)) return toast('Fiyatı kontrol et.');
-        prices[field.dataset.num === 'fx' ? 'fx:USD' : r.key] = {
+        prices[field.dataset.num === 'fx' ? assetKey(exchangeFor(r.market)) : r.key] = {
           price,
           at: Date.now(),
           source: 'Elle girildi',
@@ -381,200 +409,10 @@ async function commit(sh, fn, success) {
   }
 }
 function tradeEditor(original, position) {
-  const source = original || position,
-    stamp = original || now();
-  let market = source?.market || 'bist',
-    ref = original?.reference,
-    fxEdited = !!original,
-    lookup = Promise.resolve(),
-    delay,
-    sequence = 0;
-  const sh = sheet({
-    title: original ? 'İşlemi Düzenle' : 'Yatırım Ekle',
-    right: 'Kaydet',
-    onClose: () => clearTimeout(delay),
-    body: `<div class="form iv-edit">
-  <div class="fields">${choice('market', 'Piyasa', markets, market, { icons: marketIcons })}<div class="iv-symbol"></div>
-  ${choice('direction', 'İşlem', { buy: 'Alış', sell: 'Satış' }, original?.side || 'buy')}</div>
-  <div class="temporal"><label>${icon('cal')}${picker(stamp.date)}</label><label>${icon('clock')}${picker(stamp.time, 'time')}</label></div>
-  <div class="iv-quote" role="status"></div>
-  <div class="fields">
-   ${numberField('quantity', 'widget', 'Miktar', original?.quantity)}
-   ${numberField('price', 'card', 'Birim Fiyat', original?.price)}
-   ${numberField('fx', 'currency', 'USD/TL', original?.fx && market === 'us' ? original.fx : undefined)}
-   ${numberField('fee', 'notes', 'Komisyon', original?.fee || undefined)}
-  </div>
-  <p class="iv-total"></p>
-  <input class="single" data-note maxlength="160" aria-label="Yatırım Notu" placeholder="Not (isteğe bağlı)" value="${esc(original?.note)}">
-  <p>İşlem saatini İstanbul saatine göre gir. Komisyon işlem para birimindedir. Ödediğin veya aldığın birim fiyatı kendin yaz.</p>
-  ${original ? '<button class="delete-link">İşlemi Sil</button>' : ''}
- </div>`,
-    onRight: () =>
-      commit(
-        sh,
-        async () => {
-          // Kaydet'e hızlı dokunulursa o anki fiyat isteğinin bitmesini bekle.
-          if (delay) {
-            clearTimeout(delay);
-            delay = null;
-            lookup = loadQuote?.();
-          }
-          const id = sequence;
-          await lookup;
-          if (sh.closed || id !== sequence) throw Error('İşlem değişti. Bilgileri kontrol et.');
-          const raw = {
-            ...original,
-            id: original?.id || UID(),
-            ...asset(),
-            ...dateTime(),
-            side: side(),
-            quantity: value('quantity'),
-            price: value('price'),
-            fx: value('fx'),
-            fee: value('fee') || 0,
-            note: find('[data-note]').value,
-            reference: ref,
-          };
-          const clean = trade(raw);
-          await save('trade', { ...clean, rev: original?.rev || '' });
-          emit();
-        },
-        original ? 'İşlem güncellendi.' : 'Yatırım kaydedildi.',
-      ),
-  });
-  const find = (s) => $(s, sh.body),
-    field = (k) => find('[data-num=' + k + ']'),
-    value = (k) => field(k).value.trim(),
-    side = () => find('[data-select=direction]').value;
-  const spot = find('.iv-quote'),
-    dateTime = () => ({
-      date: find('[data-picker=date]').value,
-      time: find('[data-picker=time]').value,
-    });
-  const asset = () => instrument(market, find('.iv-symbol input, .iv-symbol button').value);
-  function symbol(selected) {
-    const gold = market === 'gold',
-      fx = market === 'fx',
-      us = market === 'us';
-    find('.iv-symbol').innerHTML = gold
-      ? choice('metal', 'Tür', metals, selected || 'GRA')
-      : fx
-        ? choice('currency', 'Para Birimi', currencies, selected || 'USD')
-        : `<label class="field">${fieldName('tag', 'Sembol')}<input autocomplete="off" autocapitalize="characters" maxlength="14" placeholder="${us ? 'AAPL' : 'THYAO'}" value="${esc(selected)}" aria-label="Sembol"></label>`;
-    field('fx').parentNode.hidden = !us;
-    for (const key of ['price', 'fee']) field(key).nextElementSibling.textContent = us ? 'USD' : 'TL';
-  }
-  function calculate() {
-    const price = decimal(value('price')),
-      qty = decimal(value('quantity')),
-      fx = market === 'us' ? decimal(value('fx')) : 1,
-      fee = decimal(value('fee') || 0);
-    const amount = tradeCents({ quantity: qty, price, side: side(), fee, fx });
-    find('.iv-total').textContent =
-      amount > 0 && Number.isFinite(amount)
-        ? (side() === 'buy' ? 'Toplam Maliyet' : 'Net Satış Tutarı') + ' · ' + money(amount)
-        : '';
-  }
-  let loadQuote;
-  function quote() {
-    const id = ++sequence;
-    clearTimeout(delay);
-    delay = null;
-    loadQuote = null;
-    lookup = Promise.resolve();
-    ref = undefined;
-    const { date, time } = dateTime(),
-      when = Date.parse(date + 'T' + time + ':00+03:00');
-    if (!fxEdited) field('fx').value = '';
-    let a;
-    try {
-      a = asset();
-    } catch {
-      spot.textContent = 'Fiyatı görmek için işlem sembolünü yaz.';
-      return;
-    }
-    field('quantity').nextElementSibling.textContent = unit(a);
-    const originalMatch =
-      original &&
-      assetKey(a) === assetKey(original) &&
-      original.date === date &&
-      original.time === time &&
-      original.side === side();
-    if (originalMatch && original.reference) {
-      ref = original.reference;
-      spot.innerHTML = line('Kayıtlı Piyasa Fiyatı', face(ref.price, a)) + `<p>${caption(ref)}</p>`;
-      return;
-    }
-    if (when > Date.now()) {
-      spot.textContent = 'İşlem tarihi gelecekte olamaz.';
-      return;
-    }
-    const historical = Date.now() - when > 90000;
-    spot.textContent = 'Piyasa fiyatı aranıyor…';
-    loadQuote = async () => {
-      const wanted = [a];
-      if (market === 'us') wanted.push({ market: 'fx', symbol: 'USD' });
-      const { prices } = await marketQuotes(wanted, historical ? when : undefined).catch(() => ({
-        prices: {},
-      }));
-      if (sh.closed || id !== sequence) return;
-      if (!historical) cache(prices);
-      const q = prices[assetKey(a)],
-        fx = prices['fx:USD'];
-      if (!fxEdited && fx && market === 'us') field('fx').value = display(fx.price);
-      if (q) {
-        const buying = side() === 'buy' && q.ask > 0;
-        ref = {
-          price: buying ? q.ask : q.price,
-          at: q.at,
-          source: q.source + (q.ask ? (buying ? ' · Satış' : ' · Alış') : ''),
-        };
-        spot.innerHTML =
-          line(historical ? 'Geçmiş Piyasa Fiyatı' : 'Son Piyasa Fiyatı', face(ref.price, a)) +
-          `<p>${caption(ref)}</p>`;
-      } else
-        spot.textContent =
-          (historical ? 'Bu tarih için fiyat bulunamadı.' : 'Piyasa fiyatı alınamadı.') +
-          ' Birim fiyatı kendin girebilirsin.';
-      if (market === 'us')
-        spot.innerHTML += fx
-          ? `<p>USD/TL · ${num(fx.price)} · ${caption(fx)}. İşlem kurunu düzeltebilirsin.</p>`
-          : '<p>İşlem günündeki kuru gir.</p>';
-      calculate();
-    };
-    delay = setTimeout(() => {
-      delay = null;
-      lookup = loadQuote();
-    }, 380);
-  }
-  sh.body.oninput = (e) => {
-    if (e.target === field('fx')) fxEdited = true;
-    if (e.target === find('.iv-symbol input')) quote();
-    calculate();
-  };
-  sh.body.onchange = (e) => {
-    if (e.target.dataset.select === 'market') {
-      market = e.target.value;
-      fxEdited = false;
-      symbol();
-      for (const k of ['quantity', 'price', 'fee']) field(k).value = '';
-    }
-    if (e.target.dataset.picker) fxEdited = false;
-    if (e.target.dataset.select || e.target.dataset.picker) {
-      quote();
-      calculate();
-    }
-  };
-  if (original)
-    find('.delete-link').onclick = async () => {
-      if (await confirmDanger(assetName(original) + ' işlemini silmek istiyor musun?', 'İşlemi Sil'))
-        commit(sh, () => save('trade-remove', original), 'İşlem silindi.');
-    };
-  symbol(source?.symbol);
-  quote();
-  calculate();
+  const open = (a) => openTrade({ original, asset: a, cache, emit, commit, numberField, caption });
+  if (original || position) open(original || position);
+  else chooseAsset(open);
 }
-
 const example = [
   {
     market: 'bist',
@@ -599,6 +437,23 @@ const example = [
   { market: 'gold', symbol: 'GRA', date: '2025-07-16', quantity: 4, price: 4285 },
   { market: 'gold', symbol: 'CEYREKALTIN', date: '2025-08-05', quantity: 1, price: 7200 },
   { market: 'fx', symbol: 'USD', date: '2025-08-11', quantity: 100, price: 40.7 },
+  {
+    market: 'binance',
+    symbol: 'BTC',
+    date: '2025-08-12',
+    time: '11:30',
+    quantity: 0.004,
+    price: 110000,
+    fx: 40.7,
+  },
+  {
+    market: 'binancetr',
+    symbol: 'ETH',
+    date: '2025-08-15',
+    time: '16:45',
+    quantity: 0.08,
+    price: 175000,
+  },
 ];
 export function importTrades() {
   let preview = null;
@@ -612,7 +467,7 @@ export function importTrades() {
  <button class="big-btn" data-iv="preview">${icon('review')}Önizle</button>
  <div class="iv-preview" aria-live="polite"></div>
  <details><summary>Dosya Biçimi ve Örnek</summary>
- <p>Piyasa (market), sembol (symbol), tarih (date), miktar (quantity) ve birim fiyat (price) zorunludur. ABD hisselerinde fiyat ve komisyon dolar cinsindendir. İşlem gününün USD/TL kurunu fx alanına yaz.</p>
+ <p>Piyasa (market), sembol (symbol), tarih (date), miktar (quantity) ve birim fiyat (price) zorunludur. ABD hisselerinde fiyat ve komisyon dolar cinsindendir. İşlem gününün USD/TL kurunu fx alanına yaz.</p><p>Binance işlemlerinde market alanına binance, birim fiyat ve komisyon için USDT tutarını, fx alanına USDT/TL kurunu yaz. Binance TR için binancetr kullan ve fiyatı TL olarak gir. Sembol alanına BTC gibi bir kod yaz.</p>
  <p>İşlem yönü (side) buy veya sell olabilir. Yön yazmazsan alış, saat yazmazsan 00:00 kabul edilir. Aynı dakika içinde birebir aynı işlemleri ayırmak için farklı ref değerleri kullan.</p>
  <p>Örnek tutarlar temsilîdir.</p>
  <pre>${esc(JSON.stringify(example, null, 2))}</pre><button class="pill-btn large" data-iv="copy">Örneği Kopyala</button></details>
@@ -650,7 +505,7 @@ export function importTrades() {
       preview = importRows(field.value, trades());
       const { rows, duplicates } = preview;
       sh.setRight(!rows.length);
-      out.innerHTML = `<strong>${rows.length} yeni işlem · ${duplicates} yinelenen kayıt</strong>${rows.map((t) => line(esc(assetName(t)) + ' · ' + (t.side === 'buy' ? 'Alış' : 'Satış') + `<small>${short(t.date, true)} · ${t.time}</small>`, num(t.quantity, 8) + ' × ' + face(t.price, t) + `<small>${t.market === 'us' ? 'USD/TL · ' + num(t.fx) + ' · ' : ''}Komisyon · ${face(t.fee, t)}</small>`)).join('')}`;
+      out.innerHTML = `<strong>${rows.length} yeni işlem · ${duplicates} yinelenen kayıt</strong>${rows.map((t) => line(esc(assetName(t)) + ' · ' + markets[t.market] + ' · ' + (t.side === 'buy' ? 'Alış' : 'Satış') + `<small>${short(t.date, true)} · ${t.time}</small>`, num(t.quantity, 8) + ' × ' + face(t.price, t) + `<small>${exchangeFor(t.market) ? quoteUnit(t.market) + '/TL · ' + num(t.fx) + ' · ' : ''}Komisyon · ${face(t.fee, t)}</small>`)).join('')}`;
     } catch (e) {
       out.textContent =
         e instanceof SyntaxError

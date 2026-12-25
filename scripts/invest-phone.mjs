@@ -38,6 +38,7 @@ export async function testInvest({ p, act, wait, fill, shot, tap, choose }) {
   await act('tab', 'budget');
   await shot('butce-portfoy');
   await act('portfolio');
+  assert.equal(await p.locator('.sheet-root.open').count(), 0);
   await p.setViewportSize({ width: 390, height: 950 });
   await shot('finans');
   assert.equal(await p.locator('.iv-list [data-asset]').count(), 5);
@@ -60,7 +61,8 @@ export async function testInvest({ p, act, wait, fill, shot, tap, choose }) {
   await tap('[data-trade]');
   await fill('[data-num=quantity]', '3');
   await update('right');
-  await update();
+  await tap('[data-fin-back]');
+  await wait(300);
   assert.equal(await total(), '58.520,00 TL');
   await tap('[data-iv=sessions]');
   await tap('[data-session=bist-open]');
@@ -68,27 +70,132 @@ export async function testInvest({ p, act, wait, fill, shot, tap, choose }) {
   await shot('seans');
   await update('right');
   await tap('[data-iv=add]');
-  await tap('.iv-edit [data-select=market]');
-  await tap('[data-option=fx]');
-  await wait(380);
-  await choose('currency', 'EUR');
+  await tap('[data-market=fx]');
+  await tap('[data-pick-asset=EUR]');
   await fill('[data-num=quantity]', '10');
   await fill('[data-num=price]', '45,5');
   await p.setViewportSize({ width: 390, height: 844 });
   await shot('yatirim-ekle');
   await update('right');
   assert.equal(await total(), '59.020,00 TL');
+  await tap('[data-fin-add]');
+  await shot('hisse-ara');
+  await fill('.asset-query input', 'Türk Hava');
+  await tap('[data-star=THYAO]');
+  await tap('[data-pick-asset=THYAO]');
+  await tap('[data-change-asset]');
+  await fill('.asset-query input', 'altın s1');
+  await tap('[data-pick-asset="ALTIN.S1"]');
+  await wait(1350);
+  assert.match(await p.locator('.trade-selected').innerText(), /ALTIN\.S1/);
+  assert.match(await p.locator('.trade-reference').innerText(), /Darphane Altın Sertifikası/);
+  await tap('[data-use-quote]');
+  assert.equal(await p.locator('[data-num=price]').inputValue(), '65,75');
+  await fill('[data-num=quantity]', '20');
+  await shot('altin-sertifikasi');
+  await update('right');
+  assert.equal(await total(), '60.335,00 TL');
+  await tap('[data-fin-add]');
+  // Yavaş görsel beklerken şirketi seçip fiyat alabilmeliyiz.
+  // Kurmaca şirket için dışarıya gerçek bir istek gönderilmez.
+  await p.evaluate(() => {
+    const Original = window.Image;
+    window.logoProbe = [];
+    window.Image = class extends Original {
+      set src(v) {
+        if (v.endsWith('/TSTXYZ.png')) window.logoProbe.push(this);
+        else super.src = v;
+      }
+    };
+    window.restoreImages = () => {
+      window.Image = Original;
+    };
+  });
+  await fill('.asset-query input', 'deneme');
+  await p.waitForFunction(() => window.logoProbe.length > 0);
+  await tap('[data-pick-asset=TSTXYZ]');
+  await p.waitForSelector('.trade-reference strong');
+  assert.match(await p.locator('.trade-reference').innerText(), /32,5 TL/);
+  const mark = p.locator('.trade-selected .asset-mark');
+  assert.match(await mark.getAttribute('class'), /logo-loading/);
+  // Yerleşimi, sayfanın açılış animasyonundan bağımsız ölç.
+  const geometry = () =>
+    mark.evaluate((el) => [
+      el.offsetLeft,
+      el.offsetTop,
+      el.offsetWidth,
+      el.offsetHeight,
+      el.nextElementSibling.offsetLeft,
+    ]);
+  const box = await geometry();
+  assert.equal(await p.evaluate(() => window.logoProbe.length), 1);
+  await p.evaluate(() => {
+    window.logoProbe[0].onerror();
+    window.restoreImages();
+  });
+  await p.waitForSelector('.trade-selected .asset-mark:not(.logo-loading)');
+  assert.equal(await mark.innerText(), 'TS');
+  assert.deepEqual(await geometry(), box);
   await update();
+  await tap('[data-fin-add]');
+  await tap('[data-market=binance]');
+  await tap('[data-pick-asset=BTC]');
+  assert.equal(await p.locator('[data-num=fx]').inputValue(), '42');
+  await fill('[data-num=quantity]', '0,002');
+  await fill('[data-num=price]', '43000');
+  await shot('bitcoin');
+  await update('right');
+  assert.equal(await total(), '64.535,00 TL');
+  await tap('[data-fin-add]');
+  await tap('[data-market=binance]');
+  await tap('[data-exchange=binancetr]');
+  await tap('[data-pick-asset=BTC]');
+  await fill('[data-num=quantity]', '0,001');
+  await fill('[data-num=price]', '2050000');
+  await update('right');
+  assert.equal(await total(), '66.645,00 TL');
+  await tap('[data-fin-back]');
+  await wait(320);
   await act('tab', 'home');
   assert.equal(await p.locator('.task').count(), 1);
   await p.reload({ waitUntil: 'networkidle' });
   await act('tab', 'budget');
   await act('portfolio');
   await wait(460);
-  assert.equal(await total(), '59.020,00 TL');
+  assert.equal(await total(), '66.645,00 TL');
   await tap('[data-iv=sessions]');
   assert.equal(await p.locator('[data-session][aria-checked=true]').count(), 2);
+  await update();
+  await act('tab', 'home');
+  await act('add');
+  await fill('.speech textarea', 'A101 250 TL');
+  await tap('.commit');
+  await wait(390);
+  await act('add');
+  await fill('.speech textarea', 'Dün kahve 85 TL');
+  await tap('.commit');
+  await wait(390);
+  await shot('gun-dagilim');
+  await act('period', 'week');
+  await shot('hafta-dagilim');
+  await tap('[data-act=spending-day][data-id="2027-01-04"]');
+  assert.match(await p.locator('.sp-total').innerText(), /85,00/);
+  await update();
+  await act('period', 'month');
+  await shot('ay-takvim');
+  await tap('[data-act=spending-day][data-id="2027-01-05"]');
+  assert.equal(await p.locator('.sp-items button').count(), 2);
+  assert.match(await p.locator('.sp-total').innerText(), /282,00/);
+  await shot('gun-karti');
+  await update();
+  await act('tab', 'report');
+  await act('mode', 'calendar');
+  await tap('[data-act=spending-day][data-id="2027-01-05"]');
+  assert.match(await p.locator('.sp-total').innerText(), /282,00/);
+  await update();
+  await p.setViewportSize({ width: 320, height: 568 });
+  await shot('dar-takvim');
   console.log(
-    'Öğrenme, içe aktarma, mükerrer kayıt kontrolü, filtreli değerler, düzenleme, döviz alımı ve seans seçimleri doğrulandı.',
+    'Portföy, geciken fiyat ve logo, ALTIN.S1, iki kripto piyasası, seans tercihleri ve takvim doğrulandı.',
   );
 }

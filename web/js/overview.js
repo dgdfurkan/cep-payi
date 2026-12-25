@@ -14,6 +14,7 @@ import {
   pct,
   order,
 } from './analytics.js';
+import { spending, spendingPopup } from './spending.js';
 import { chart } from './charts.js';
 
 const get = (key, values, def) => {
@@ -39,9 +40,11 @@ function chips(action, items, current) {
     )
     .join('')}</div>`;
 }
-const modes = { chart: 'Grafik', table: 'Tablo' };
+const modes = { chart: 'Grafik', calendar: 'Takvim', table: 'Tablo' };
 const keys = [
   'mode',
+  'spending-day',
+  'spending-slot',
   'shape',
   'inspect',
   'omit',
@@ -283,15 +286,24 @@ export function createOverview({ read, render, edit }) {
         : ''
     }
    </div>` +
-      chips('mode', modes, mode) +
-      (mode === 'table' && r.candidates.length
-        ? `<div class="table-options">${choice('sort', 'Sıralama', sortOptions, sort, { compact: true })}
+      chips(
+        'mode',
+        {
+          ...modes,
+          calendar: r.period === 'month' ? 'Takvim' : r.period === 'week' ? 'Günler' : 'Saatler',
+        },
+        mode,
+      ) +
+      (mode === 'calendar' && (r.period !== 'day' || r.count)
+        ? spending({ ...r, rows: r.included, selected: read().selected })
+        : mode === 'table' && r.candidates.length
+          ? `<div class="table-options">${choice('sort', 'Sıralama', sortOptions, sort, { compact: true })}
    <button data-act="report-export" class="pill-btn" ${!r.count ? 'disabled' : ''}>${icon('share')}CSV</button></div>
    <p class="report-help">Göz simgesine dokunarak bir işlemi bu cihazdaki özetten çıkarabilirsin. Kayıt ve bütçe limitleri değişmez.</p>` +
-          table(r.candidates)
-        : r.count
-          ? plot(r)
-          : `<div class="summary-empty">${icon('review')}<strong>${!r.all.length ? 'Bu Dönemde Harcama Yok' : 'Özete Dâhil Edilen İşlem Yok'}</strong>
+            table(r.candidates)
+          : r.count
+            ? plot(r)
+            : `<div class="summary-empty">${icon('review')}<strong>${!r.all.length ? 'Bu Dönemde Harcama Yok' : 'Özete Dâhil Edilen İşlem Yok'}</strong>
      ${!r.all.length ? '<button class="pill-btn" data-act="add">Harcama Ekle</button>' : count() ? '<button class="pill-btn" data-act="reports-reset">Filtreleri Temizle</button>' : '<button class="pill-btn" data-act="include-all">İşlemleri Dâhil Et</button>'}</div>`) +
       (r.count
         ? `<div class="report-foot"><span>Harcama Yapılan Gün<b>${r.distinctDays}</b></span><span>Farklı İş Yeri<b>${r.merchants}</b></span></div>`
@@ -376,6 +388,18 @@ export function createOverview({ read, render, edit }) {
   }
   function action(act, id) {
     if (!keys.includes(act)) return false;
+    if (act === 'spending-day' || act === 'spending-slot') {
+      const r = data(),
+        slot = act === 'spending-slot';
+      spendingPopup({
+        rows: r.included,
+        date: slot ? r.from : id,
+        prefs: r.prefs,
+        part: slot ? Number(id) : null,
+        edit,
+      });
+      return true;
+    }
     if (act === 'mode') {
       mode = id;
       remember('report-mode', mode);

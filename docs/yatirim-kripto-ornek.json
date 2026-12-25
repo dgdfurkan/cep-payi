@@ -1,0 +1,6 @@
+[
+  { "market": "bist", "symbol": "ALTIN.S1", "date": "2025-03-03", "time": "10:24", "quantity": 25, "price": 42, "fee": 1.5, "ref": "sertifika-01" },
+  { "market": "binance", "symbol": "BTC", "date": "2025-03-03", "time": "11:20", "quantity": 0.001, "price": 80000, "fx": 36, "ref": "btc-01" },
+  { "market": "binance", "symbol": "BTC/USDT", "date": "2025-04-02", "time": "18:12", "quantity": 0.003, "price": 90000, "fx": 38, "ref": "btc-02" },
+  { "market": "binancetr", "symbol": "BTC", "date": "2025-04-02", "time": "18:15", "quantity": 0.002, "price": 3400000, "ref": "btc-01" }
+]

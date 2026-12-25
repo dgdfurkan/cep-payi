@@ -54,6 +54,7 @@ import { monthlyReport, monthlyLink } from './monthly.js';
 import { plans } from './plans.js';
 import { repeatText, WINDOWS } from './repeat.js';
 
+import { spending, spendingPopup } from './spending.js';
 import { createOverview } from './overview.js';
 const tabs = {
   home: ['Hareketler', 'plan'],
@@ -76,7 +77,7 @@ let tab = 'home',
   period = 'day',
   category = 'all',
   oldDay = selected;
-let appearance;
+let appearance, financePage;
 try {
   const chosen = localStorage.getItem('cep-payi-period');
   if (Object.hasOwn(PERIODS, chosen)) period = chosen;
@@ -174,6 +175,7 @@ function home() {
     entries = select(s, selected, period, category === 'all' ? 'ledger' : category),
     limit = s.prefs.limits[category]?.[period];
   const spent = sum(entries.filter(expense));
+  const dates = range(s.prefs, selected, period);
   const bills = billCount();
   const pending = s.entries.filter((e) => e.category === 'uncategorized').length;
   return (
@@ -183,6 +185,7 @@ function home() {
       : entries.length
         ? `<button class="progress" data-act="limit" data-id="${category}"><div class="progress-h"><span>Toplam Harcama</span><b>Limit Belirle</b></div><strong class="total">${money(spent)}</strong></button>`
         : '') +
+    spending({ rows: entries, period, ...dates, selected, prefs: s.prefs }) +
     (bills
       ? `<div class="group review-link">${row({ ic: 'bill', label: 'Bekleyen Ödemeler', act: 'bills', value: bills + ' ödeme' })}</div>`
       : '') +
@@ -353,12 +356,16 @@ function settings() {
  <div class="section-h">Veriler ve Kurulum</div><div class="group">
  ${row({ ic: 'share', label: 'Kayıtları Dışa Aktar', act: 'export', value: 'JSON' })}
  ${row({ ic: 'mobile', label: 'Ana Ekrana Ekleme', act: 'install' })}
- </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.8.0</div>`;
+ </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.9.1</div>`;
 }
 window.addEventListener('quotes', () => {
   if (tab === 'budget') render();
 });
 function render() {
+  if (financePage) {
+    if (!document.hidden) refreshPortfolio();
+    return;
+  }
   const c = connection();
   const notice = c.conflict
     ? 'Eşitleme için kayıtları kontrol et.'
@@ -576,7 +583,14 @@ async function action(el) {
   if (tab === 'report' && detail.action(act, id)) return;
   switch (act) {
     case 'portfolio':
-      return portfolio();
+      financePage = portfolio(main, (savedScroll) => {
+        financePage = null;
+        render.previous = '';
+        render();
+        main.scrollTop = savedScroll;
+      });
+      $('[data-act=add]', nav).setAttribute('aria-label', 'Yatırım Ekle');
+      return;
     case 'trade-import':
       return importTrades();
     case 'sessions':
@@ -584,6 +598,11 @@ async function action(el) {
     case 'learned':
       return learnedList();
     case 'tab':
+      if (financePage) {
+        financePage.close();
+        financePage = null;
+        render.previous = '';
+      }
       changeTab(id);
       break;
     case 'show-report':
@@ -617,6 +636,25 @@ async function action(el) {
       }
       break;
     }
+    case 'spending-day':
+    case 'spending-slot': {
+      const part = act === 'spending-slot' ? Number(id) : null;
+      const date = part === null ? id : selected;
+      const rows = select(model(), selected, period, category === 'all' ? 'ledger' : category);
+      selected = date;
+      render();
+      return spendingPopup({
+        date,
+        part,
+        rows,
+        prefs: model().prefs,
+        create: (day) => enter({ day }),
+        edit: (key) => {
+          const entry = model().entries.find((e) => e.id === key);
+          if (entry) enter({ entry });
+        },
+      });
+    }
     case 'calendar':
       return calendar(selected, changeDate);
     case 'uncategorized':
@@ -630,6 +668,7 @@ async function action(el) {
     case 'plans':
       return plans();
     case 'add':
+      if (financePage) return financePage.add();
       return enter();
     case 'voice':
       return enter({ dictate: true });
@@ -732,7 +771,7 @@ let gesture;
 main.addEventListener(
   'touchstart',
   (e) => {
-    const target = e.target.closest('.movement,.strip');
+    const target = e.target.closest('.movement,.strip,.sp-month,.sp-week');
     if (!target?.classList.contains('opened')) $('.opened', main)?.classList.remove('opened');
     const p = e.touches[0];
     gesture = target ? { target, x: p.clientX, y: p.clientY } : null;
@@ -749,6 +788,8 @@ main.addEventListener(
     gesture = null;
     if (Math.abs(dx) < 42 || Math.abs(dx) < Math.abs(p.clientY - y) * 1.3) return;
     if (target.matches('.strip')) return changeDate(add(selected, dx < 0 ? 7 : -7));
+    if (target.matches('.sp-month,.sp-week'))
+      return action({ dataset: { act: dx > 0 ? 'prev' : 'next' } });
     if (dx > 0 && !target.classList.contains('opened'))
       enter({ entry: model().entries.find((o) => o.id === target.dataset.row) });
     else target.classList.toggle('opened', dx < 0);

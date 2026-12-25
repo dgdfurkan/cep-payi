@@ -1,5 +1,12 @@
 import { UID, fold, now, validDate, cleanText } from './domain.js';
-export const markets = { bist: 'Borsa İstanbul', us: 'ABD Borsaları', gold: 'Altın', fx: 'Döviz' };
+export const markets = {
+  bist: 'Borsa İstanbul',
+  us: 'ABD Borsaları',
+  binance: 'Binance',
+  binancetr: 'Binance TR',
+  gold: 'Altın',
+  fx: 'Döviz',
+};
 export const metals = {
   GRA: 'Gram Altın',
   CEYREKALTIN: 'Çeyrek Altın',
@@ -22,11 +29,46 @@ export const currencies = {
   SEK: 'İsveç Kronu',
   DKK: 'Danimarka Kronu',
 };
-export const marketIcons = { bist: 'exchange', us: 'plotline', gold: 'bullion', fx: 'currency' };
-export const assetKey = ({ market, symbol }) => market + ':' + symbol;
-export const assetName = (t) => (t.market === 'gold' ? metals[t.symbol] : t.symbol);
+export const marketIcons = {
+  bist: 'exchange',
+  us: 'plotline',
+  binance: 'coin',
+  binancetr: 'coin',
+  gold: 'bullion',
+  fx: 'currency',
+};
+export const cryptoMarket = (m) => m === 'binance' || m === 'binancetr';
+export const quoteUnit = (market) => (market === 'us' ? 'USD' : market === 'binance' ? 'USDT' : 'TL');
+export const exchangeFor = (market) =>
+  market === 'us'
+    ? { market: 'fx', symbol: 'USD' }
+    : market === 'binance'
+      ? { market: 'binancetr', symbol: 'USDT' }
+      : null;
+export function withRates(list) {
+  const assets = new Map();
+  for (const { market, symbol } of list) {
+    const asset = instrument(market, symbol),
+      fx = exchangeFor(asset.market);
+    if (fx) assets.set(assetKey(fx), fx);
+    assets.set(assetKey(asset), asset);
+  }
+  return [...assets.values()];
+}
+export const certificate = (t) => t.market === 'bist' && ['ALTIN.S1', 'ALTINS1'].includes(t.symbol);
+export const assetKey = (t) => t.market + ':' + (certificate(t) ? 'ALTIN.S1' : t.symbol);
+export const assetName = (t) =>
+  certificate(t) ? 'ALTIN.S1' : t.market === 'gold' ? metals[t.symbol] : t.symbol;
 export const unit = (t) =>
-  t.market === 'fx' ? t.symbol : t.market === 'gold' ? (t.symbol === 'GRA' ? 'gram' : 'adet') : 'pay';
+  certificate(t)
+    ? 'sertifika'
+    : t.market === 'fx' || cryptoMarket(t.market)
+      ? t.symbol
+      : t.market === 'gold'
+        ? t.symbol === 'GRA'
+          ? 'gram'
+          : 'adet'
+        : 'pay';
 const check = (c, msg) => {
   if (!c) throw Error(msg);
 };
@@ -34,10 +76,22 @@ const validId = (x) => typeof x === 'string' && /^[a-z0-9]{12,32}$/.test(x);
 export function instrument(m, s) {
   check(typeof m === 'string' && typeof s === 'string' && s.trim(), 'Piyasayı ve sembolü kontrol et.');
   const market =
-    { abd: 'us', borsa: 'bist', altin: 'gold', doviz: 'fx', nasdaq: 'us', nyse: 'us' }[fold(m)] ||
-    fold(m);
+    {
+      'binance tr': 'binancetr',
+      'binance-tr': 'binancetr',
+      binance_tr: 'binancetr',
+      abd: 'us',
+      borsa: 'bist',
+      altin: 'gold',
+      doviz: 'fx',
+      nasdaq: 'us',
+      nyse: 'us',
+    }[fold(m)] || fold(m);
   let symbol = fold(s).toUpperCase().replace(/\s+/g, '');
-  if (market === 'bist') symbol = symbol.replace(/\.IS$/, '');
+  if (market === 'bist') {
+    symbol = symbol.replace(/\.IS$/, '');
+    if (['ALTINS1', 'ALTIN-S1', 'ALTIN.S1'].includes(symbol)) symbol = 'ALTIN.S1';
+  }
   if (market === 'gold')
     symbol =
       {
@@ -48,10 +102,25 @@ export function instrument(m, s) {
         TAM: 'TAMALTIN',
         CUMHURIYET: 'CUMHURIYETALTINI',
       }[symbol] || symbol;
+  if (cryptoMarket(market)) {
+    const pair = /^([A-Z0-9]{1,18})[/_-](USDT|TRY)$/.exec(symbol);
+    if (pair) {
+      check(
+        pair[2] === (market === 'binance' ? 'USDT' : 'TRY'),
+        'İşlem çifti seçilen borsayla eşleşmiyor.',
+      );
+      symbol = pair[1];
+    }
+    check(
+      /^[A-Z0-9]{1,18}$/.test(symbol) && symbol !== (market === 'binance' ? 'USDT' : 'TRY'),
+      'Kripto para sembolünü kontrol et.',
+    );
+    return { market, symbol };
+  }
   if (market === 'us') symbol = symbol.replace(/\./g, '-');
   check(
     market === 'bist'
-      ? /^[A-Z][A-Z0-9]{1,11}$/.test(symbol)
+      ? symbol === 'ALTIN.S1' || /^[A-Z][A-Z0-9]{1,11}$/.test(symbol)
       : market === 'us'
         ? /^[A-Z][A-Z0-9]{0,8}(-[A-Z])?$/.test(symbol)
         : market === 'fx'
@@ -99,15 +168,22 @@ export function trade(raw, rev = UID(), today = now()) {
   const quantity = decimal(raw.quantity),
     price = decimal(raw.price),
     fee = decimal(raw.fee ?? 0),
-    fx = market === 'us' ? decimal(raw.fx) : 1;
+    fx = exchangeFor(market) ? decimal(raw.fx) : 1;
   check(
-    quantity > 0 && quantity <= 1e9 && quantity === scaled(quantity),
+    quantity > 0 &&
+      quantity <= (cryptoMarket(market) ? 1e12 : 1e9) &&
+      quantity === Number(quantity.toFixed(8)),
     'Miktar sıfırdan büyük ve en çok sekiz ondalık basamaklı olmalı.',
   );
+  if (certificate({ market, symbol }))
+    check(Number.isInteger(quantity), 'Sertifika adedini tam sayı olarak gir.');
   if (market === 'gold' && symbol !== 'GRA')
     check(Number.isInteger(quantity), 'Fizikî altın adedini tam sayı olarak gir.');
-  check(price > 0 && price <= 1e10 && price === scaled(price), 'Birim fiyatı kontrol et.');
-  check(fx > 0 && fx < 1e6 && fx === scaled(fx), 'İşlem günündeki USD/TL kurunu gir.');
+  check(price > 0 && price <= 1e10 && price === Number(price.toFixed(8)), 'Birim fiyatı kontrol et.');
+  check(
+    fx > 0 && fx < 1e6 && fx === scaled(fx),
+    'İşlem günündeki ' + quoteUnit(market) + '/TL kurunu gir.',
+  );
   check(
     fee >= 0 && fee <= 1e9 && fee === scaled(fee) && (side === 'buy' || fee < price * quantity),
     'Komisyonu kontrol et.',
@@ -117,6 +193,7 @@ export function trade(raw, rev = UID(), today = now()) {
   const id = raw.id ?? UID();
   check(validId(id) && validId(rev), 'İşlem kimliği geçersiz.');
   const out = { id, rev, market, symbol, date, time, side, quantity, price, fx, fee };
+  if (typeof raw.name === 'string' && raw.name.trim()) out.name = cleanText(raw.name).slice(0, 120);
   if (raw.ref) out.ref = cleanText(raw.ref).slice(0, 80);
   if (raw.note) out.note = cleanText(raw.note).slice(0, 160);
   if (raw.reference) {
@@ -135,7 +212,7 @@ export function trade(raw, rev = UID(), today = now()) {
   return out;
 }
 export const tradeKey = (t) =>
-  [t.market, t.symbol, t.side, t.date, t.time, t.quantity, t.price, t.fx, t.fee, t.ref || ''].join('|');
+  [assetKey(t), t.side, t.date, t.time, t.quantity, t.price, t.fx, t.fee, t.ref || ''].join('|');
 export const ordered = (a, b) =>
   (a.date + a.time).localeCompare(b.date + b.time) ||
   (a.side === b.side ? 0 : a.side === 'buy' ? -1 : 1);
@@ -147,7 +224,7 @@ export function positions(trades, prices = {}) {
       map.set(key, {
         key,
         market: t.market,
-        symbol: t.symbol,
+        symbol: certificate(t) ? 'ALTIN.S1' : t.symbol,
         quantity: 0,
         cost: 0,
         native: 0,
@@ -161,7 +238,7 @@ export function positions(trades, prices = {}) {
     if (buy) {
       a.cost += total;
       a.native += amount;
-      a.quantity = scaled(a.quantity + t.quantity);
+      a.quantity = Number(fixed(a.quantity) + fixed(t.quantity)) / 1e8;
     } else {
       check(
         t.quantity <= a.quantity,
@@ -172,18 +249,20 @@ export function positions(trades, prices = {}) {
       a.native *= 1 - ratio;
       a.cost -= removed;
       a.realized += total - removed;
-      a.quantity = scaled(a.quantity - t.quantity);
+      a.quantity = Number(fixed(a.quantity) - fixed(t.quantity)) / 1e8;
     }
     check(
       Number.isSafeInteger(a.cost) && Number.isSafeInteger(a.realized),
       'Portföy tutarı sınırı aşıldı.',
     );
+    if (t.name) a.name = t.name;
     a.rows.unshift(t);
   }
   return [...map.values()].map((a) => {
     const q = prices[a.key],
-      fx = a.market === 'us' ? prices['fx:USD'] : null;
-    const rate = a.market === 'us' ? fx?.price : 1;
+      conversion = exchangeFor(a.market),
+      fx = conversion ? prices[assetKey(conversion)] : null;
+    const rate = conversion ? fx?.price : 1;
     const current =
       q?.price > 0 && rate > 0 ? tradeCents({ quantity: a.quantity, price: q.price, fx: rate }) : null;
     const value = !a.quantity ? 0 : Number.isSafeInteger(current) ? current : null;
@@ -196,7 +275,8 @@ export function positions(trades, prices = {}) {
       value,
       gain,
       pct: gain == null || !a.cost ? null : (gain / a.cost) * 100,
-      avg: a.quantity ? a.native / a.quantity : null,
+      avg: a.quantity ? Number((a.native / a.quantity).toFixed(10)) : null,
+      avgTL: a.quantity ? Number((a.cost / 100 / a.quantity).toFixed(10)) : null,
     };
   });
 }
@@ -217,6 +297,7 @@ export function totals(rows) {
     pct: cost ? (gain / cost) * 100 : null,
   };
 }
+const refKey = (t) => t.ref && t.market + ':' + t.ref;
 export function importRows(data, current = [], stamp = now()) {
   const raw = typeof data === 'string' ? JSON.parse(data) : data;
   const source = Array.isArray(raw) ? raw : raw?.investments;
@@ -225,14 +306,14 @@ export function importRows(data, current = [], stamp = now()) {
     'Bir seferde 1 ile 250 işlem içeren bir JSON listesi yapıştır.',
   );
   const seen = new Set(current.map(tradeKey)),
-    refs = new Set(current.map((t) => t.ref).filter(Boolean));
+    refs = new Set(current.map(refKey).filter(Boolean));
   const rows = [];
   for (const [i, r] of source.entries()) {
     try {
       const t = trade({ ...r, id: UID() }, UID(), stamp);
-      if (seen.has(tradeKey(t)) || (t.ref && refs.has(t.ref))) continue;
+      if (seen.has(tradeKey(t)) || (t.ref && refs.has(refKey(t)))) continue;
       seen.add(tradeKey(t));
-      if (t.ref) refs.add(t.ref);
+      if (t.ref) refs.add(refKey(t));
       rows.push(t);
     } catch (e) {
       throw Error(i + 1 + '. satır · ' + e.message);
@@ -249,17 +330,17 @@ export function applyInvestment(state, op) {
   if (op.kind === 'trade-import') {
     check(Array.isArray(v.rows) && v.rows.length <= 250, 'En fazla 250 işlem içe aktarılabilir.');
     const seen = new Set(old.map(tradeKey)),
-      refs = new Set(old.map((x) => x.ref).filter(Boolean));
+      refs = new Set(old.map(refKey).filter(Boolean));
     next = [...old];
     for (const row of v.rows) {
       check(validId(row?.id), 'İşlem kimliği eksik.');
       const t = trade(row, op.id);
       if (v.history && old.some((x) => x.id === t.id && tradeKey(x) === tradeKey(t))) continue;
-      if (!v.history && (seen.has(tradeKey(t)) || (t.ref && refs.has(t.ref)))) continue;
+      if (!v.history && (seen.has(tradeKey(t)) || (t.ref && refs.has(refKey(t))))) continue;
       check(!next.some((x) => x.id === t.id), 'Bu kayıt zaten var.');
       next.push(t);
       seen.add(tradeKey(t));
-      if (t.ref) refs.add(t.ref);
+      if (t.ref) refs.add(refKey(t));
     }
   } else {
     check(validId(v?.id), 'İşlem kimliği eksik.');
