@@ -369,7 +369,7 @@ export function portfolio(main, exit) {
     }
     ${showPast ? '<div class="iv-history" data-history></div>' : ''}
    </section>
-   <p class="iv-stamp" role="status">${rows.some((x) => x.q?.indicative || x.fx?.indicative) ? 'Kripto para fiyatlarında CoinGecko verileri kullanıldı. ' : ''}${loading ? 'Fiyatlar güncelleniyor…' : (priceFailed(rows) ? 'Bazı fiyatlar yenilenemedi. ' : '') + lastStamp(rows)}</p>
+   <p class="iv-stamp" role="status">${rows.some((x) => x.q?.referenceOnly || x.fx?.referenceOnly) ? 'Bazı kripto varlıklar diğer borsaların gösterge fiyatı veya kuruyla değerlendi. Kaynaklar varlık ayrıntılarında. ' : rows.some((x) => x.q?.indicative || x.fx?.indicative) ? 'Kripto para fiyatlarında ikincil kaynaklar kullanıldı. ' : ''}${loading ? 'Fiyatlar güncelleniyor…' : (priceFailed(rows) ? 'Bazı fiyatlar yenilenemedi. ' : '') + lastStamp(rows)}</p>
    ${orderControls(rows.length, order)}
    <div class="iv-list">${rows.map((r) => `<button data-asset="${r.key}">${assetMark(r)}<span>${assetName(r)}<small>${r.quantity ? num(r.quantity, 8) + ' ' + unit(r) : 'Pozisyon Kapandı'}${cryptoMarket(r.market) ? ' · ' + markets[r.market] : ''}</small></span><span>${r.value == null ? 'Fiyat Bekleniyor' : money(r.value)}<small class="${tone(r.gain)}">${r.quantity ? (r.gain === null ? 'Maliyet · ' + money(r.cost) : sign(r.gain) + ' · ' + pct(r.pct)) : 'Satış · ' + sign(r.realized)}</small></span>${icon('chevR', 'chev')}</button>`).join('')}</div>
    ${!rows.length ? '<p>Bu seçime uyan varlık yok.</p>' : ''}

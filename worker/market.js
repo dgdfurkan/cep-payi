@@ -220,6 +220,60 @@ export function alternateQuote({ market, symbol }, tickers) {
     indicative: true,
   };
 }
+const targetCurrency = (market) => (market === 'binance' ? 'USDT' : 'TRY');
+const timely = (at, ts) => Number.isSafeInteger(at) && at >= ts - 600000 && at <= ts + 60000;
+// CoinLore listesinde USD karşılığı ayrı bir alandır. Yalnız paritenin özgün işlem fiyatını al.
+export function listedBinanceQuote({ market, symbol }, data, ts = Date.now()) {
+  if (!cryptoMarket(market) || data?.[0]?.name !== 'Binance' || !Array.isArray(data.pairs)) return;
+  const target = targetCurrency(market);
+  const point = data.pairs.find((x) => x?.base === symbol && x.quote === target);
+  const at = point?.time * 1000;
+  if (!positive(point?.price) || !positive(point.volume) || !timely(at, ts)) return;
+  return {
+    price: point.price,
+    at,
+    source: 'CoinLore · Binance ' + symbol + '/' + target,
+    indicative: true,
+  };
+}
+// Diğer borsanın fiyatı yalnız gösterge niteliğindedir. Pariteyi ve iki para birimini birlikte doğrula.
+export function okxQuote({ market, symbol }, tickers, ts = Date.now()) {
+  if (!cryptoMarket(market) || !Array.isArray(tickers)) return;
+  const id = symbol + '-' + targetCurrency(market);
+  const pair = tickers.find((x) => x?.instType === 'SPOT' && x.instId === id);
+  const at = Number(pair?.ts),
+    price = Number(pair?.last);
+  if (!positive(price) || !positive(Number(pair.vol24h)) || !timely(at, ts)) return;
+  return {
+    price,
+    at,
+    source: 'OKX · Gösterge',
+    indicative: true,
+    referenceOnly: true,
+    rolling24h: true,
+    ...change(price, Number(pair.open24h)),
+  };
+}
+export function referenceQuote({ market, symbol }, tickers, ts = Date.now()) {
+  if (!cryptoMarket(market) || !Array.isArray(tickers)) return;
+  const target = market === 'binance' ? 'USDT' : 'TRY';
+  const point = tickers.find(
+    (x) =>
+      x?.pair === symbol + target &&
+      x.numeratorSymbol === symbol &&
+      x.denominatorSymbol === target &&
+      x.pairNormalized === symbol + '_' + target,
+  );
+  if (!positive(point?.last) || !positive(point.volume) || !timely(point.timestamp, ts)) return;
+  return {
+    price: point.last,
+    at: point.timestamp,
+    source: 'BtcTurk · Gösterge',
+    indicative: true,
+    referenceOnly: true,
+    ...change(point.last, point.open),
+  };
+}
 async function fillSpotPrices(requests, prices, refresh) {
   const missing = [...requests].filter(([key, a]) => cryptoMarket(a.market) && !prices[key]);
   if (!missing.length) return;
@@ -249,6 +303,20 @@ async function fillSpotPrices(requests, prices, refresh) {
   );
   for (const [k, a] of missing) {
     const q = alternateQuote(a, data?.tickers);
+    if (q) prices[k] = q;
+  }
+  const remaining = missing.filter(([k]) => !prices[k]);
+  if (!remaining.length) return;
+  // Üç veri kümesi de halka açık piyasa listesidir. Kişisel pozisyon veya tutar gönderilmez.
+  const [binance, other, spot] = await Promise.all([
+    read('https://api.coinlore.net/api/exchange/?id=5', 60, refresh),
+    read('https://api.btcturk.com/api/v2/ticker', 30, refresh),
+    read('https://tr.okx.com/api/v5/market/tickers?instType=SPOT', 30, refresh),
+  ]);
+  const tr = other?.success === true && other.code === 0 ? other.data : null;
+  const okx = spot?.code === '0' ? spot.data : null;
+  for (const [k, a] of remaining) {
+    const q = listedBinanceQuote(a, binance) || referenceQuote(a, tr) || okxQuote(a, okx);
     if (q) prices[k] = q;
   }
 }
@@ -306,9 +374,7 @@ async function grouped(items, prices, get) {
     for (let i = 0; i < group.length; i += 20) {
       const batch = group.slice(i, i + 20);
       tasks.push(async () => {
-        const endpoint = tr
-          ? 'https://api.binance.me/api/v1/'
-          : 'https://data-api.binance.vision/api/v3/';
+        const endpoint = tr ? 'https://api.binance.me/api/v1/' : 'https://api.binance.com/api/v3/';
         const query =
           batch.length === 1
             ? 'symbol=' + pair(batch[0])
@@ -370,7 +436,8 @@ export async function pricesFor({ assets, at, refresh }, max = 12, activeMarket 
   const stocks = [...requests.values()].filter(
     (a) => ['us', 'bist'].includes(a.market) && !certificate(a),
   );
-  if (!at && (stocks.length >= 2 || max > 12)) await grouped([...requests.values()], prices, get);
+  if (!at && (stocks.length >= 2 || max > 12 || assets.some((a) => cryptoMarket(a.market))))
+    await grouped([...requests.values()], prices, get);
   await pool(
     [...requests].map(([key, item]) => async () => {
       const { market, symbol } = item;
@@ -400,7 +467,7 @@ export async function pricesFor({ assets, at, refresh }, max = 12, activeMarket 
         }
         if (!positive(q?.price) && market === 'fx') q = await indicative(symbol, at, fresh);
       }
-      if (validPrice(q)) prices[key] = q;
+      if (validPrice(q) && (at || !cryptoMarket(item.market) || q.at > ts - 3600000)) prices[key] = q;
     }),
   );
   if (!at) await fillSpotPrices(requests, prices, fresh);
@@ -423,8 +490,8 @@ export async function sessionSummary(state, key, store) {
       prior = store?.get(cacheKey);
     if (
       validPrice(prior) &&
-      prior.at > Date.now() - 7 * 86400000 &&
-      (!prices[id] || prior.at > prices[id].at)
+      prior.at > Date.now() - (prior.referenceOnly ? 600000 : 7 * 86400000) &&
+      (!prices[id] || (prior.at > prices[id].at && (!prior.referenceOnly || prices[id].referenceOnly)))
     ) {
       prices[id] = { ...prior, cached: true };
     } else if (prices[id] && store) store.put(cacheKey, prices[id]);

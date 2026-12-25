@@ -1,4 +1,4 @@
-const CACHE = 'cep-payi-0.11.0';
+const CACHE = 'cep-payi-0.11.2';
 const prefix = self.registration ? new URL(self.registration.scope).pathname.replace(/\/$/, '') : '';
 const shell = [
   '/',

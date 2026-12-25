@@ -320,6 +320,7 @@ test('İki Binance hesabı ayrı kalır. Aynı borsadaki alışlar işlem günü
 });
 test('İki kripto piyasasında doğru parite seçilir, geçmişte yalnız seçilen dakikanın açılışı kullanılır', async (t) => {
   const at = Date.parse('2025-05-02T09:34:00Z');
+  t.mock.method(Date, 'now', () => at + 120000);
   t.mock.method(globalThis, 'fetch', async (url) => {
     const u = new URL(url),
       pair = u.searchParams.get('symbol'),

@@ -45,7 +45,7 @@ export async function supplementQuotes(assets, at, prices, refresh = false) {
     while (pending.length) {
       const asset = pending.shift();
       const q = await coinQuote(asset, at, (url) => publicData(url, refresh)).catch(() => null);
-      if (q) prices[assetKey(asset)] = q;
+      if (q && (at || q.at > Date.now() - 3600000)) prices[assetKey(asset)] = q;
     }
   }
   await Promise.all(Array.from({ length: Math.min(pending.length, 4) }, run));

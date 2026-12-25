@@ -5,7 +5,16 @@ import { PDFDocument } from 'pdf-lib';
 import { now, cleanPrefs, initial, UID } from '../web/js/domain.js';
 import { trade } from '../web/js/invest.js';
 import { validSessionTime, nextReport, sessions } from '../web/js/sessions.js';
-import { stockQuote, pricesFor, sessionSummary, listingLinks, mynetQuote } from '../worker/market.js';
+import {
+  stockQuote,
+  pricesFor,
+  sessionSummary,
+  listingLinks,
+  mynetQuote,
+  referenceQuote,
+  listedBinanceQuote,
+  okxQuote,
+} from '../worker/market.js';
 import { portfolioData } from '../worker/invest-report.js';
 import { reportPdf } from '../worker/pdf.js';
 
@@ -243,4 +252,150 @@ test('Geçerli günlük kapanış boş anlık veriyi tamamlar ve günlük olarak
   assert.equal(q.price, 322);
   data.timestamp[0] = at - 10 * 86400;
   assert.equal(stockQuote(bist, data), undefined);
+});
+
+const ticker = (base, target, last, changes = {}) => ({
+  numeratorSymbol: base,
+  denominatorSymbol: target,
+  pair: base + target,
+  pairNormalized: base + '_' + target,
+  timestamp: Date.now() - 30000,
+  volume: 8,
+  last,
+  open: last / 1.04,
+  ...changes,
+});
+test('Gösterge fiyatı yalnız aynı işlem çifti ve güncel bir işlem için kullanılır', () => {
+  const item = { market: 'binance', symbol: 'BTC' };
+  const raw = ticker('BTC', 'USDT', 72000);
+  for (const bad of [
+    { pair: 'BTCUSD' },
+    { denominatorSymbol: 'USD' },
+    { pairNormalized: 'BTC_TRY' },
+    { numeratorSymbol: 'ETH' },
+    { last: -2 },
+    { volume: 0 },
+    { timestamp: Date.now() - 660000 },
+    { timestamp: Date.now() + 120000 },
+  ]) {
+    assert.equal(referenceQuote(item, [{ ...raw, ...bad }]), undefined);
+  }
+  assert.equal(referenceQuote({ ...item, market: 'binancetr' }, [raw]), undefined);
+  assert.equal(referenceQuote(item, [raw]).price, 72000);
+});
+test('Kripto raporunda yedek fiyat ve kur açıkça belirtilir, gösterge fiyatlar öne çıkarılmaz', async (t) => {
+  const btc = buy('BTC', { market: 'binance', price: 69000, quantity: 0.01, fx: 35 });
+  const tr = buy('BTC', { market: 'binancetr', price: 2100000, quantity: 0.02 });
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (new URL(url).hostname !== 'api.btcturk.com') return new Response(null, { status: 503 });
+    calls++;
+    return Response.json({
+      success: true,
+      code: 0,
+      data: [ticker('BTC', 'TRY', 2495000), ticker('USDT', 'TRY', 36), ticker('BTC', 'USDT', 70500)],
+    });
+  });
+  const { pdf, caption } = await sessionSummary({ investments: [btc, tr] }, 'crypto');
+  assert.equal(calls, 1);
+  assert.equal(pdf.total.value, Math.round((0.01 * 70500 * 36 + 0.02 * 2495000) * 100));
+  assert.equal(pdf.references, 2);
+  assert.equal(pdf.rows[0].q.indicative, true);
+  assert.equal(pdf.winners.length, 0);
+  assert.equal(pdf.positiveDelta.length, 0);
+  assert.match(caption, /BtcTurk gösterge/);
+  const past = await pricesFor({ assets: [btc], at: Date.now() - 600000 });
+  assert.deepEqual(past.prices, {});
+  assert.equal(calls, 1);
+});
+test('Borsanın birincil kripto verisi bulunduğunda gösterge fiyatı istenmez', async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    calls.push(url);
+    return Response.json({
+      symbol: 'BTCUSDT',
+      lastPrice: '75000',
+      openPrice: '72500',
+      closeTime: Date.now() - 15000,
+    });
+  });
+  const { prices } = await pricesFor({ assets: [{ market: 'binance', symbol: 'BTC' }] });
+  assert.equal(calls.length, 1);
+  assert.equal(prices['binance:BTC'].price, 75000);
+  assert.equal(prices['binance:BTC'].referenceOnly, undefined);
+});
+
+test('BtcTurk gösterge fiyatı on dakikadan sonra kayıttan geri getirilmez', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }));
+  const store = new Map([
+    [
+      'quote:binancetr:BTC',
+      { ...quote(3000000, 5, Date.now() - 660000), referenceOnly: true, indicative: true },
+    ],
+  ]);
+  const r = await sessionSummary(
+    { investments: [buy('BTC', { market: 'binancetr' })] },
+    'binancetr-noon',
+    store,
+  );
+  assert.equal(r.pdf.total.missing, 1);
+  assert.equal(r.pdf.total.value, 0);
+});
+
+test('CoinLore verisinde yalnız Binance’ın aynı işlem çifti kullanılır, USD karşılığı alınmaz', () => {
+  const a = { market: 'binance', symbol: 'BTC' };
+  const data = {
+    0: { name: 'Binance' },
+    pairs: [
+      {
+        base: 'BTC',
+        quote: 'USDT',
+        price: 62000,
+        price_usd: 61342,
+        volume: 40,
+        time: Math.floor(Date.now() / 1000) - 20,
+      },
+    ],
+  };
+  assert.equal(listedBinanceQuote(a, data).price, 62000);
+  assert.equal(listedBinanceQuote({ ...a, market: 'binancetr' }, data), undefined);
+  assert.equal(listedBinanceQuote(a, { ...data, 0: { name: 'Binance DEX' } }), undefined);
+  data.pairs[0].time -= 650;
+  assert.equal(listedBinanceQuote(a, data), undefined);
+});
+test('OKX gösterge kaynağı vadeli sözleşmeleri, ters işlem çiftlerini ve eski verileri reddeder', async (t) => {
+  const pair = {
+    instType: 'SPOT',
+    instId: 'USDT-TRY',
+    ts: String(Date.now() - 10000),
+    vol24h: '200',
+    last: '41.12',
+    open24h: '40',
+  };
+  const a = { market: 'binancetr', symbol: 'USDT' };
+  for (const bad of [
+    { instType: 'SWAP' },
+    { instId: 'TRY-USDT' },
+    { instId: 'USD-TRY' },
+    { last: '0' },
+    { ts: '5' },
+    { vol24h: '0' },
+  ])
+    assert.equal(okxQuote(a, [{ ...pair, ...bad }]), undefined);
+  const stock = buy('BTC', { market: 'binance', price: 60000, quantity: 0.02, fx: 35 });
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (new URL(url).host === 'tr.okx.com')
+      return Response.json({
+        code: '0',
+        data: [pair, { ...pair, instId: 'BTC-USDT', last: '65000', open24h: '61000' }],
+      });
+    return new Response(null, { status: 503 });
+  });
+  const { pdf, caption } = await sessionSummary({ investments: [stock] }, 'binance-morning');
+  assert.equal(pdf.total.value, 5345600);
+  assert.equal(pdf.rows[0].fx.price, 41.12);
+  assert.equal(pdf.references, 1);
+  assert.equal(pdf.rows[0].q.rolling24h, true);
+  assert.match(caption, /OKX gösterge/);
+  assert.equal(pdf.positiveDelta.length, 0);
 });

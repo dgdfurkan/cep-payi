@@ -31,7 +31,9 @@ const status = (r) =>
       ? 'Kayıtlı Fiyat'
       : r.stale
         ? 'Önceki Fiyat'
-        : '';
+        : r.reference
+          ? 'Gösterge'
+          : '';
 const compact = (s) => (s.length > 35 ? s.slice(0, 34) + '…' : s);
 const share = (r, t) => (t.value ? (100 * r.value) / t.value : 0);
 
@@ -119,7 +121,14 @@ export async function investmentPages(pdf, { box, dot, text, glyph, page }) {
       );
       text('Ort. ' + price(r.avg, r.market), 254, y + 34, 8.6, dim, 'right', 98);
       text(reportPct(r.dayPct), 325, y + 19, 10, tone(r.dayPct), 'right', 62);
-      text(cryptoMarket(r.market) ? '24 Saat' : 'Günlük', 325, y + 34, 8.6, dim, 'right');
+      text(
+        cryptoMarket(r.market) && (!r.q?.referenceOnly || r.q?.rolling24h) ? '24 Saat' : 'Günlük',
+        325,
+        y + 34,
+        8.6,
+        dim,
+        'right',
+      );
       text(
         r.value == null ? 'Hesaplanamadı' : money(r.value),
         442,
@@ -133,7 +142,14 @@ export async function investmentPages(pdf, { box, dot, text, glyph, page }) {
       text(r.gain == null ? 'Yok' : signedTL(r.gain), 550, y + 19, 10.5, tone(r.gain), 'right', 102);
       text(reportPct(r.pct), 550, y + 34, 9.4, tone(r.gain), 'right', 102);
       const detail = r.q ? compact(r.q.source) + ' · ' + when(r.q) : 'Fiyat alınamadı';
-      const currency = r.fx ? ' · Kur ' + fixedNumber(r.fx.price, 6) + ' TL · ' + when(r.fx) : '';
+      const currency = r.fx
+        ? ' · ' +
+          (r.fx.referenceOnly ? r.fx.source.split(' · ')[0] + ' ' : '') +
+          'Kur ' +
+          fixedNumber(r.fx.price, 6) +
+          ' TL · ' +
+          when(r.fx)
+        : '';
       const prefix = cryptoMarket(r.market)
         ? markets[r.market]
         : compact(r.name || r.q?.name || markets[r.market]);
@@ -229,12 +245,12 @@ export async function investmentPages(pdf, { box, dot, text, glyph, page }) {
     'left',
     523,
   );
-  const warn = t.missing + pdf.saved + pdf.stale;
+  const warn = t.missing + pdf.saved + pdf.stale + pdf.references;
   box(36, 696, 523, 89, warn ? '#fff5e8' : grey);
   text(warn ? 'Veri Durumu' : 'Hesaplama Notu', 49, 716, 10.5, warn ? amber : green);
   text(
     warn
-      ? `Eksik fiyat veya kur · ${t.missing}     Kayıtlı fiyat · ${pdf.saved}     Önceki fiyat · ${pdf.stale}`
+      ? `Eksik fiyat veya kur · ${t.missing}     Kayıtlı fiyat · ${pdf.saved}     Önceki fiyat · ${pdf.stale}     Gösterge · ${pdf.references}`
       : 'Kâr ve zarar, açık pozisyonların komisyon dâhil ortalama maliyetine göre hesaplanır.',
     49,
     736,
@@ -244,9 +260,13 @@ export async function investmentPages(pdf, { box, dot, text, glyph, page }) {
     499,
   );
   text(
-    warn
-      ? 'Fiyatı veya kuru eksik pozisyonlar toplama katılmaz. Kayıtlı ve eski fiyatlar ayrıntılarda belirtilir.'
-      : 'Günlük değişim hisselerde önceki kapanışa, kripto paralarda son 24 saate göre hesaplanır.',
+    pdf.references
+      ? 'Gösterge fiyatı veya kuru (' +
+          pdf.providers +
+          ') kullanılan pozisyonlar toplamda yer alır ancak öne çıkarılmaz.'
+      : warn
+        ? 'Fiyatı veya kuru eksik pozisyonlar toplama katılmaz. Kayıtlı ve eski fiyatlar ayrıntılarda belirtilir.'
+        : 'Günlük değişim hisselerde önceki kapanışa, kripto paralarda son 24 saate göre hesaplanır.',
     49,
     754,
     9.2,

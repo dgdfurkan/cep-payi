@@ -27,6 +27,7 @@ export function portfolioData(trades, prices, key, at = Date.now()) {
     .filter((r) => inScope(r, market))
     .map((r) => {
       const saved = !!(r.q?.cached || r.fx?.cached);
+      const reference = !!(r.q?.referenceOnly || r.fx?.referenceOnly);
       const earlierSession =
         isExchange(r.market) && r.q && exchangeDay(r.market, r.q.at) !== exchangeDay(r.market, at);
       const stale = !!(
@@ -36,11 +37,17 @@ export function portfolioData(trades, prices, key, at = Date.now()) {
         (r.fx && at - r.fx.at > 86400000)
       );
       const change = r.q?.dayPct;
-      return { ...r, saved, stale, dayPct: Number.isFinite(change) && !saved && !stale ? change : null };
+      return {
+        ...r,
+        saved,
+        stale,
+        reference,
+        dayPct: Number.isFinite(change) && !saved && !stale ? change : null,
+      };
     })
     .sort((a, b) => (b.value ?? -1) - (a.value ?? -1) || a.key.localeCompare(b.key, 'tr'));
   const valued = rows.filter((r) => r.value != null);
-  const current = valued.filter((r) => !r.saved && !r.stale);
+  const current = valued.filter((r) => !r.saved && !r.stale && !r.reference);
   const positiveDelta = current.filter((r) => r.dayPct > 0).sort((a, b) => b.dayPct - a.dayPct);
   const winners = current.filter((r) => r.gain > 0).sort((a, b) => b.gain - a.gain);
   const rebound = positiveDelta.filter((r) => isStock(r) && r.gain < 0);
@@ -58,6 +65,15 @@ export function portfolioData(trades, prices, key, at = Date.now()) {
     rows,
     total: totals(rows),
     saved: valued.filter((r) => r.saved).length,
+    references: valued.filter((r) => r.reference).length,
+    providers: [
+      ...new Set(
+        valued
+          .flatMap((r) => [r.q, r.fx])
+          .filter((q) => q?.referenceOnly)
+          .map((q) => q.source.split(' · ')[0]),
+      ),
+    ].join(' ve '),
     stale: valued.filter((r) => r.stale && !r.saved).length,
     gains: valued.filter((r) => r.gain > 0).length,
     losses: valued.filter((r) => r.gain < 0).length,
@@ -91,6 +107,10 @@ export function reportCaption(pdf) {
         (codes.length > 10 ? ' ve ' + (codes.length - 10) + ' varlık daha' : ''),
     );
   }
+  if (pdf.references)
+    lines.push(
+      pdf.references + ' pozisyonda ' + pdf.providers + ' gösterge fiyatı veya kuru kullanıldı.',
+    );
   if (pdf.saved || pdf.stale) lines.push('Önceki fiyatla değerlenen pozisyonlar PDF’de işaretlendi.');
   lines.push('Fiyatlar gecikmeli olabilir. Ayrıntılar PDF’de.');
   return lines.join('\n');
