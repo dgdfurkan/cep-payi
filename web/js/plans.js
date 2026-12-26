@@ -145,7 +145,7 @@ function editor(existing, done) {
         : '',
       period === 'custom'
         ? mode === 'once'
-          ? 'Her iki tarih de rapora dâhildir.'
+          ? 'Rapor, başlangıç ve bitiş günlerini de kapsar.'
           : 'Her gönderimde aynı iki tarih kullanılır. Aralığın ilerlemesi için Son 7 Gün veya Son 30 Gün seç.'
         : '',
     ]

@@ -126,7 +126,7 @@ function refreshButton(state, label) {
 }
 function refreshNotice(state) {
   if (!state) return '';
-  const time = state.time ? `<time aria-label="Son kontrol · ${state.time}">${state.time}</time>` : '';
+  const time = state.time ? `<time aria-label="Son Kontrol · ${state.time}">${state.time}</time>` : '';
   return `<div class="iv-refresh-note ${state.warn ? 'warn' : ''}" role="status" aria-live="polite">
     ${icon(state.busy ? 'clock' : state.warn ? 'info' : 'check')}<span>${esc(state.text)}</span>${time}</div>`;
 }
@@ -169,14 +169,14 @@ function priceResult(changes, row) {
 function bars(rows) {
   const data = rows.filter((r) => r.gain != null && r.quantity);
   const max = Math.max(...data.map((r) => Math.abs(r.gain)), 1);
-  return `<div class="iv-bars">${data.map((r) => `<button data-asset="${r.key}" class="${tone(r.gain)}"><span>${assetName(r)}${cryptoMarket(r.market) ? `<small>${markets[r.market]}</small>` : ''}</span><i><b style="width:${(Math.abs(r.gain) / max) * 50}%"></b></i><strong>${sign(r.gain)}</strong></button>`).join('')}</div>`;
+  return `<div class="iv-bars">${data.map((r) => `<button data-asset="${r.key}" class="${tone(r.gain)}">${assetMark(r)}<span>${assetName(r)}${cryptoMarket(r.market) ? `<small>${markets[r.market]}</small>` : ''}</span><i><b style="width:${(Math.abs(r.gain) / max) * 50}%"></b></i><strong>${sign(r.gain)}<small>${pct(r.pct)}</small></strong></button>`).join('')}</div>`;
 }
 export function portfolioCard() {
   const rows = holdings().filter((r) => r.quantity),
     t = totals(rows);
   return `<button class="iv-card" data-act="portfolio"><span><small>${icon('invest')}Finans · Portföyüm ${icon('chevR')}</small>
  <strong>${t.priced ? money(t.value) : rows.length ? money(t.allCost) : 'Yatırımlarım'}</strong>
- <span>${t.priced ? sign(t.gain) + ' · ' + pct(t.pct) + (t.missing ? ' · Kısmi' : '') : rows.length ? 'Toplam Maliyet · ' + (loading ? 'Güncelleniyor' : 'Fiyat bekleniyor') : trades().length ? 'İşlem geçmişini gör' : 'Hisse, kripto para, altın veya döviz ekle'}</span>
+ <span>${t.priced ? sign(t.gain) + ' · ' + pct(t.pct) + (t.missing ? ' · Kısmi' : '') : rows.length ? 'Toplam Maliyet · ' + (loading ? 'Güncelleniyor' : 'Fiyat Bekleniyor') : trades().length ? 'İşlem Geçmişini Gör' : 'Hisse, kripto para, altın veya döviz ekle'}</span>
  </span>${miniRing(rows)}</button>`;
 }
 function lastStamp(rows) {
@@ -185,7 +185,7 @@ function lastStamp(rows) {
     .filter(Boolean)
     .map((q) => q.at);
   if (!times.length) return '';
-  return 'En eski fiyat · ' + timestamp(Math.min(...times));
+  return 'En Eski Fiyat · ' + timestamp(Math.min(...times));
 }
 const sortingKey = 'cep-payi-portfolio-sort';
 function savedOrder() {
@@ -339,8 +339,8 @@ export function portfolio(main, exit) {
       status = {
         open: 'Açık',
         all: 'Tüm Kayıtlar',
-        profit: 'Kârda',
-        loss: 'Zararda',
+        profit: 'Artıda',
+        loss: 'Ekside',
         missing: 'Fiyatı Eksik',
         closed: 'Kapananlar',
       };
@@ -356,12 +356,12 @@ export function portfolio(main, exit) {
    <section class="iv-hero">
     <small>${t.missing ? 'Fiyatı Bulunan Varlıklar' : filtered ? 'Seçili Varlıkların Değeri' : 'Portföy Değeri'}</small>
     <strong>${t.priced ? money(t.value) : t.missing ? 'Fiyat Bekleniyor' : money(0)}</strong>
-    ${t.priced ? `<span class="iv-return ${tone(t.gain)}">${sign(t.gain)} <b>${pct(t.pct)}</b></span>` : ''}
-    <div class="iv-nums"><span>${t.missing ? 'Hesaba Katılan Maliyet' : 'Açık Pozisyon Maliyeti'}<b>${money(t.cost)}</b></span><span>Gerçekleşen Kâr / Zarar<b class="${tone(t.realized)}">${sign(t.realized)}</b></span></div>
+    ${t.priced ? `<span title="Alış Maliyetine Göre Getiri" class="iv-return ${tone(t.gain)}">${sign(t.gain)} <b>${pct(t.pct)}</b></span>` : ''}
+    <div class="iv-nums"><span>${t.missing ? 'Hesaba Katılan Maliyet' : 'Açık Pozisyon Maliyeti'}<b>${money(t.cost)}</b></span><span>Satış Sonucu<b class="${tone(t.realized)}">${sign(t.realized)}</b></span></div>
     ${alert}
     ${
       t.priced
-        ? `<div class="iv-tabs${hasStocks ? ' with-history' : ''}"><button data-iv="gain" aria-pressed="${view === 'gain'}">${icon('plotbar')}Kâr / Zarar</button><button data-iv="share" aria-pressed="${view === 'share'}">${icon('plotring')}Dağılım</button>${hasStocks ? `<button data-iv="history" aria-pressed="${view === 'history'}">${icon('plotline')}Geçmiş</button>` : ''}</div>
+        ? `<div class="iv-tabs${hasStocks ? ' with-history' : ''}"><button data-iv="gain" aria-pressed="${view === 'gain'}">${icon('plotbar')}Getiri</button><button data-iv="share" aria-pressed="${view === 'share'}">${icon('plotring')}Dağılım</button>${hasStocks ? `<button data-iv="history" aria-pressed="${view === 'history'}">${icon('plotline')}Geçmiş</button>` : ''}</div>
     ${view === 'gain' ? bars(rows) : view === 'share' ? allocationView(rows, breakdown) : ''}`
         : hasStocks && !showPast
           ? `<button class="iv-retry" data-iv="history">${icon('plotline')}Hisse Geçmişini Göster</button>`
@@ -374,7 +374,7 @@ export function portfolio(main, exit) {
    <div class="iv-list">${rows.map((r) => `<button data-asset="${r.key}">${assetMark(r)}<span>${assetName(r)}<small>${r.quantity ? num(r.quantity, 8) + ' ' + unit(r) : 'Pozisyon Kapandı'}${cryptoMarket(r.market) ? ' · ' + markets[r.market] : ''}</small></span><span>${r.value == null ? 'Fiyat Bekleniyor' : money(r.value)}<small class="${tone(r.gain)}">${r.quantity ? (r.gain === null ? 'Maliyet · ' + money(r.cost) : sign(r.gain) + ' · ' + pct(r.pct)) : 'Satış · ' + sign(r.realized)}</small></span>${icon('chevR', 'chev')}</button>`).join('')}</div>
    ${!rows.length ? '<p>Bu seçime uyan varlık yok.</p>' : ''}
    ${filtered || !rows.length ? '<button class="pill-btn large" data-iv="reset">Tüm Varlıkları Göster</button>' : ''}
-   <p>Değerler TL cinsindendir. Kâr ve zarar, eldeki varlıkların komisyon dâhil ortalama maliyetine göre hesaplanır. Satış sonuçları ayrı gösterilir. Fiyatlar gecikmeli olabilir.</p>`
+   <p>Getiri oranı, elindeki varlıkların güncel değeri ile alış maliyeti arasındaki farkın maliyete oranıdır. Alış komisyonları ve kur farkları hesaba katılır. Satışların sonucu ayrıca gösterilir. Fiyatlar gecikmeli olabilir.</p>`
        : `<section class="iv-empty"><div>${miniRing([])}</div><h3>İlk Yatırımını Ekle</h3><p>Hisselerini, kripto paralarını, altınlarını ve dövizlerini maliyetleriyle takip et. Geçmiş işlemlerini tek seferde içe aktarabilirsin.</p></section>`
    }
    <button class="big-btn" data-iv="add">${icon('plus')}Yatırım Ekle</button>
@@ -493,9 +493,9 @@ function positionView(sh, r, state) {
     <div class="iv-top">${assetMark(r)}<h3>${esc(assetTitle(r) || assetName(r))}<small>${markets[r.market]} · ${quoteUnit(r.market)}</small></h3>${refreshButton(state, logoUrl(r) ? 'Fiyatı ve Logoyu Yenile' : 'Fiyatı Yenile')}</div>
     ${refreshNotice(state)}
     <section class="iv-hero"><small>${num(r.quantity, 8)} ${unit(r)}</small><strong>${r.value == null ? 'Fiyat Bekleniyor' : money(r.value)}</strong>
-    ${r.quantity && r.value != null ? `<span class="iv-return ${tone(r.gain)}">${sign(r.gain)} <b>${pct(r.pct)}</b></span>` : ''}
+    ${r.quantity && r.value != null ? `<span title="Alış Maliyetine Göre Getiri" class="iv-return ${tone(r.gain)}">${sign(r.gain)} <b>${pct(r.pct)}</b></span>` : ''}
     ${r.quantity ? line('Toplam Maliyet', money(r.cost)) + line('Ortalama Birim Maliyeti', face(r.avg, r)) + (exchangeFor(r.market) ? line('TL Bazında Ortalama', num(r.avgTL, 8) + ' TL') : '') : ''}
-    ${line('Gerçekleşen Kâr / Zarar', sign(r.realized), tone(r.realized))}
+    ${line('Satış Sonucu', sign(r.realized), tone(r.realized))}
     </section>
     ${isStock(r) ? '<section class="iv-history" data-history></section>' : ''}
     ${
@@ -621,7 +621,7 @@ export function importTrades() {
  <details><summary>Dosya Biçimi ve Örnek</summary>
  <p>Piyasa (market), sembol (symbol), tarih (date), miktar (quantity) ve birim fiyat (price) zorunludur. ABD hisselerinde fiyat ve komisyon dolar cinsindendir. İşlem gününün USD/TL kurunu fx alanına yaz.</p><p>Binance işlemlerinde market alanına binance, birim fiyat ve komisyon için USDT tutarını, fx alanına USDT/TL kurunu yaz. Binance TR için binancetr kullan ve fiyatı TL olarak gir. Sembol alanına BTC gibi bir kod yaz.</p>
  <p>İşlem yönü (side) buy veya sell olabilir. Yön yazmazsan alış, saat yazmazsan 00:00 kabul edilir. Aynı dakika içinde birebir aynı işlemleri ayırmak için farklı ref değerleri kullan.</p>
- <p>Örnek tutarlar temsilîdir.</p>
+ <p>Örnekteki tutarlar kurgusaldır.</p>
  <pre>${esc(JSON.stringify(example, null, 2))}</pre><button class="pill-btn large" data-iv="copy">Örneği Kopyala</button></details>
  </div>`,
     onRight: () => {

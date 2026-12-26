@@ -90,7 +90,7 @@ const toggle = (id, selected, options) =>
     )
     .join('');
 const retry = `<button class="iv-retry" data-h-retry>${icon('again')}Yeniden Dene</button>`;
-const title = `<strong class="iv-h-title">${icon('plotline')}Kâr / Zarar Geçmişi</strong>`;
+const title = `<strong class="iv-h-title">${icon('plotline')}Getiri Geçmişi</strong>`;
 export async function showHistory(el, rows, prefs, force = false) {
   const stocks = rows.filter(isStock);
   el.innerHTML = `${title}<div class="iv-h-wait" role="status">Kapanış fiyatları alınıyor…</div>`;
@@ -126,19 +126,23 @@ export async function showHistory(el, rows, prefs, force = false) {
   }
   let selected;
   function draw() {
-    const visible = returnWindow(points, prefs.period);
-    const pct = prefs.unit === 'pct';
-    el.innerHTML = `<div class="iv-h-top"><div>${title}<small>${scope}İlk Alış · ${short(first, true)}</small></div><div class="iv-switch" role="group" aria-label="Gösterim">${toggle('unit', prefs.unit, { gain: 'TL', pct: '%' })}</div></div>
+    const history = returnWindow(points, prefs.period);
+    const open = history.filter((p) => p.pct !== null);
+    const pct = prefs.unit === 'pct' && open.length > 0;
+    const unit = pct ? 'pct' : 'gain',
+      visible = pct ? open : history;
+    el.innerHTML = `<div class="iv-h-top"><div>${title}<small>${scope}İlk Alış · ${short(first, true)}</small></div><div class="iv-switch" role="group" aria-label="Gösterim">${toggle('unit', unit, open.length ? { gain: 'TL', pct: '%' } : { gain: 'TL' })}</div></div>
    ${subset ? '<div class="iv-h-scope">Bu grafik yalnızca BIST ve ABD hisselerini kapsar.</div>' : ''}
+   <div class="iv-h-scope">${pct ? 'Eldeki Payların Maliyete Göre Getirisi' : history.some((p) => p.realized) ? 'Açık Pozisyon ve Satışların Toplam Sonucu' : 'Eldeki Payların Getirisi'}</div>
    <div class="iv-h-read"><strong></strong><span></span></div>
    <div class="iv-h-day"><time></time><span></span></div>
-   ${visible.length > 1 ? '<div class="iv-curve" role="slider" tabindex="0" aria-label="İşlem Gününe Göre Kâr ve Zarar"></div>' : '<p class="iv-h-single">Bu aralıkta tek bir günün değeri hesaplanabildi.</p>'}
+   ${visible.length > 1 ? '<div class="iv-curve" role="slider" tabindex="0" aria-label="İşlem Gününe Göre Getiri"></div>' : '<p class="iv-h-single">Bu aralıkta tek bir günün değeri hesaplanabildi.</p>'}
    <div class="iv-switch iv-ranges" role="group" aria-label="Grafik Aralığı">${toggle('period', prefs.period, { 30: '30 Gün', 90: '90 Gün', 365: '1 Yıl', all: 'Tümü' })}</div>
-   <div class="iv-nums"><span>Açık Pozisyon<b data-h-open></b></span><span>Gerçekleşen Kâr / Zarar<b data-h-realized></b></span></div>
+   <div class="iv-nums"><span>Açık Pozisyon<b data-h-open></b></span><span>Satış Sonucu<b data-h-realized></b></span></div>
    <div class="iv-nums iv-h-cost"><span>Açık Pozisyon Maliyeti<b data-h-cost></b></span><span>Piyasa Değeri<b data-h-value></b></span></div>
    ${alert}
    <details class="iv-method"><summary>Nasıl Hesaplanır?</summary>
-    <p>Grafik, seçili hisselerin ilk alıştan itibaren biriken kârını veya zararını gösterir. Tarih aralığı yalnızca görünümü değiştirir. Satış sonucu ile açık pozisyonun kârı veya zararı toplanır. Yüzde, bu toplamın komisyonlar dâhil tüm alış tutarına oranıdır.</p>
+    <p>TL grafiği, eldeki payların kazanç veya kaybı ile satışların sonucunu birlikte gösterir. Yüzde grafiği yalnızca o gün elinde bulunan payları kapsar. Getiri oranı, bu payların güncel değeri ile komisyonları da içeren alış maliyeti arasındaki farkın maliyete bölünmesiyle hesaplanır. Satıştan sonra pay kalmamışsa o gün için oran gösterilmez.</p>
     <p>Günlük veriler Yahoo Finance’tan alınır. Son noktada varsa güncel fiyat kullanılır. ${us ? 'ABD hisseleri günlük dolar kuruyla TL’ye çevrilir. ' : ''}Tatil günlerinde son bilinen fiyat veya kur en fazla yedi gün taşınır. Temettüler ve pay adedindeki değişiklikler otomatik işlenmez.</p>
    </details>`;
     const find = (sel) => el.querySelector(sel);
@@ -148,8 +152,16 @@ export async function showHistory(el, rows, prefs, force = false) {
       node.textContent = text;
     };
     function present(p) {
-      set('.iv-h-read strong', p.gain, signed(p[prefs.unit], pct));
-      set('.iv-h-read span', p.gain, signed(pct ? p.gain : p.pct, !pct));
+      set('.iv-h-read strong', p[unit], signed(p[unit], pct));
+      set(
+        '.iv-h-read span',
+        p.open,
+        pct
+          ? signed(p.open)
+          : p.pct == null
+            ? ''
+            : (p.realized ? 'Eldeki Paylar · ' : '') + signed(p.pct, true),
+      );
       find('time').textContent = short(p.date, true);
       find('.iv-h-day span').textContent = [
         p.buy ? 'Alış' : '',
@@ -170,7 +182,7 @@ export async function showHistory(el, rows, prefs, force = false) {
       find('[data-h-cost]').textContent = money(p.cost);
       selected = p.date;
     }
-    if (visible.length > 1) drawCurve(find('.iv-curve'), visible, prefs.unit, present, selected);
+    if (visible.length > 1) drawCurve(find('.iv-curve'), visible, unit, present, selected);
     else present(visible[0]);
   }
   el.onclick = (e) => {
@@ -221,7 +233,7 @@ function drawCurve(el, points, unit, present, selected) {
     if (end) area += 'L' + fmt(x(i)) + ' ' + fmt(zero) + 'Z';
     if ((start && end) || (buySell && (p.buy || p.sell)))
       dots.push(
-        `<circle cx="${x(i)}" cy="${y(values[i])}" r="3.1" stroke="var(--card)" stroke-width="1.4" fill="${p.gain < 0 ? 'var(--loss)' : 'var(--profit)'}"/>`,
+        `<circle cx="${x(i)}" cy="${y(values[i])}" r="3.1" stroke="var(--card)" stroke-width="1.4" fill="${values[i] < 0 ? 'var(--loss)' : 'var(--profit)'}"/>`,
       );
   }
   const green = 'var(--profit)',

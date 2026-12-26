@@ -1,5 +1,5 @@
 import { add, now } from './domain.js';
-import { applyTrade, certificate, ordered, tradeCents } from './invest.js';
+import { applyTrade, certificate, ordered, returnOnCost, tradeCents } from './invest.js';
 
 export const isStock = (r) => (r.market === 'bist' && !certificate(r)) || r.market === 'us';
 
@@ -155,7 +155,7 @@ export function stockTimeline(rows, series, today = now().date) {
       gain,
       cost,
       invested,
-      pct: (gain / invested) * 100,
+      pct: returnOnCost(value, cost),
       buy,
       sell,
       latest: date === mark,

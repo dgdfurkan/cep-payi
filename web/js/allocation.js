@@ -60,7 +60,7 @@ export function allocationView(rows, level) {
       ? cryptoMarket(r.market) || !focus
         ? markets[r.market]
         : ''
-      : r.count + ' varlık';
+      : r.count + ' Varlık';
     const mark = assets
       ? assetMark(r)
       : `<i class="iv-icon" style="--h:${hues[r.key]}">${icon(marketIcons[r.key])}</i>`;
@@ -77,6 +77,6 @@ export function allocationView(rows, level) {
  <div class="iv-break-nav">${nav}${flat}</div>
  <div class="iv-break-lead">${donut(items, `<b>${items.length}</b>${unit}`)}
  <div><span>${title}</span><strong>${money(base)}</strong>
- <small>${focus && groups > 1 ? 'Seçili varlıklardaki payı · ' + percent(base / total) : assets ? 'Güncel değere göre dağılım' : 'Ayrıntılar için bir piyasa seç.'}</small></div></div>
+ <small>${focus && groups > 1 ? 'Seçili Varlıklardaki Payı · ' + percent(base / total) : assets ? 'Güncel Değere Göre Dağılım' : 'Ayrıntılar için bir piyasa seç.'}</small></div></div>
  <div class="iv-parts">${list}</div></div>`;
 }

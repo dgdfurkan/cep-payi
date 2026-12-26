@@ -99,7 +99,7 @@ export function openInvestmentPlans(commit) {
       const keys = Object.keys(sessions).filter((k) => k.startsWith(market + '-'));
       return `<section class="ir-group">
     <div class="ir-head"><i class="iv-icon" style="--h:${hues[market]}">${icon(marketIcons[market])}</i>
-    <div><strong>${name}</strong><small>${count ? count + ' açık pozisyon' : 'Açık pozisyon yok'}</small></div>
+    <div><strong>${name}</strong><small>${count ? count + ' Açık Pozisyon' : 'Açık Pozisyon Yok'}</small></div>
     ${instant(market, 'Şimdi Gönder')}</div>
     ${keys.map((k) => `<div class="ir-slot" data-slot="${k}">${slot(k)}</div>`).join('')}
     </section>`;
@@ -107,12 +107,12 @@ export function openInvestmentPlans(commit) {
     .join('');
   sh.body.innerHTML = `<div class="form ir-plans">
  <div class="ir-cover"><div>${icon('invest')}<strong>Telegram PDF Raporları</strong></div>
- <p>Her piyasa için istediğin saatleri aç. Saat düğmesinden gönderim zamanını değiştirebilirsin.</p>
+ <p>Her piyasa için almak istediğin raporları seç. Gönderim saatini değiştirmek için saatin üzerine dokun.</p>
  ${instant('all', 'Tüm Portföyü Şimdi Gönder')}</div>
  ${connection().paired ? '' : '<p class="ir-note">Raporları alabilmek için Ayarlar’dan Telegram’ı bağla.</p>'}
  <p class="ir-schedule"></p>
  ${groups}
- <p>Raporlar açık pozisyon bulunduğunda gönderilir. Saatler İstanbul saatidir. ABD seansları New York saatini izler. Yarım günlerde kapanış saati değişir ve seans bittikten sonraki öğle raporu atlanır.</p>
+ <p>Yalnızca açık pozisyonun bulunan piyasalar için rapor gönderilir. Gönderim saatleri İstanbul saatine göre gösterilir. ABD seanslarında New York saati esas alınır. Yarım günlerde seans kapandıktan sonraya denk gelen öğle raporu gönderilmez.</p>
  <p>Borsa İstanbul, altın, döviz ve kripto para raporlarında Türkiye’deki işlem günleri, ABD hisselerinde ABD borsa takvimi kullanılır. Tatil takvimleri Türkiye için 2027, ABD için 2028 sonuna kadar kayıtlıdır.</p>
  </div>`;
   function update(key) {

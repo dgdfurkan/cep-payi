@@ -42,6 +42,8 @@ export async function testInvest({ p, act, wait, fill, shot, tap, choose }) {
   assert.equal(await p.locator('.sheet-root.open').count(), 0);
   await p.setViewportSize({ width: 390, height: 950 });
   await shot('finans');
+  assert.ok((await p.locator('.iv-bars [data-asset] > .asset-mark').count()) >= 2);
+  assert.match(await p.locator('.iv-bars [data-asset] strong small').first().innerText(), /%/);
   await testOrdering({ p, tap, shot, choose });
   assert.equal(await p.locator('.iv-list [data-asset]').count(), 5);
   const total = () => p.locator('.iv-hero > strong').first().innerText();
@@ -207,6 +209,23 @@ export async function testInvest({ p, act, wait, fill, shot, tap, choose }) {
   );
   await p.waitForSelector('.trade-selected .asset-mark.logo-ready img');
   assert.deepEqual(await geometry(), box);
+  // Harici kaynakların tümü kapalı olsa da yerel BIST arşivi kullanılabilmeli.
+  assert.equal(
+    await p.evaluate(async () => {
+      const { refreshLogo } = await import('./js/logos.js');
+      const get = window.fetch;
+      window.fetch = (url, ...args) =>
+        String(url).includes('/AAGYO')
+          ? Promise.resolve(new Response(null, { status: 404 }))
+          : get(url, ...args);
+      try {
+        return await refreshLogo({ market: 'bist', symbol: 'AAGYO' });
+      } finally {
+        window.fetch = get;
+      }
+    }),
+    'updated',
+  );
   await update();
   await tap('[data-fin-add]');
   await tap('[data-market=binance]');

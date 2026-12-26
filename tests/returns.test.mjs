@@ -64,7 +64,10 @@ test('Farklı alışlar ve kısmi satışlar kârı şişirmez, komisyon ve kuru
   const last = points.at(-1);
   assert.equal(last.open, rows[0].gain);
   assert.equal(last.realized, rows[0].realized);
-  assert.equal(last.pct, (last.gain / 24400) * 100);
+  assert.equal(last.pct, (last.open / last.cost) * 100);
+  assert.equal(last.pct, rows[0].pct);
+  assert.equal(points[3].gain, 1500);
+  assert.ok(points[3].pct < 0);
   assert.equal(last.latest, true);
   assert.deepEqual(returnWindow(points, '2'), points.slice(-2));
   assert.deepEqual(returnWindow(points, 'all'), points);
@@ -78,10 +81,12 @@ test('Tam satışla seri biter, yeniden alışta elde tutulmayan günler çizilm
     [1000, 5000],
   );
   assert.equal(points[1].value, 0);
+  assert.equal(points[1].pct, null);
   const open = stockTimeline(positions([...trades, lot(7, 20)]), prices, date(7)).points;
   assert.equal(open.length, 3);
   assert.ok(open[2].gap);
   assert.equal(open[2].gain, 10000);
+  assert.equal(open[2].pct, 25);
 });
 test('ABD hissesi alış kuruyla maliyetlenir, her güne yalnız o gün bilinen kur uygulanır', () => {
   const rows = positions([lot(3, 20, 2, { ...us, fx: 35, fee: 1 })]);

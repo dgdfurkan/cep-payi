@@ -102,7 +102,7 @@ export function createOverview({ read, render, edit }) {
       body: `<div class="form report-query">
     <label class="search-line">${icon('search')}<input type="search" aria-label="Ara" maxlength="100" value="${esc(filters.query)}" placeholder="İş yeri, kategori veya not ara"></label>
     <div class="pay-line"><strong>Kategoriler</strong><button class="pill-btn" data-all>Tümü</button></div>
-    <div class="cat-rule"><button data-rule-mode="include">Dâhil Et</button><button data-rule-mode="exclude">Hariç Tut</button></div>
+    <div class="cat-rule"><button data-rule-mode="include">Ekle</button><button data-rule-mode="exclude">Hariç Tut</button></div>
     <div class="filter-cats">${Object.entries(cats(prefs))
       .map(
         ([id, [name]]) =>
@@ -226,7 +226,7 @@ export function createOverview({ read, render, edit }) {
     return `<tr class="${hidden ? 'ignored' : ''}"><td><button class="tx-name" data-act="report-edit" data-id="${e.id}">${tile(e.category, e.title)}
    <span><strong>${esc(e.title)}</strong><small>${esc(label(state.prefs, e.category))} · ${short(e.date)} · ${e.time}</small>${e.note ? `<small>${esc(e.note)}</small>` : ''}</span></button></td>
    <td><b>${money(e.cents)}</b></td>
-   <td><button class="omit" data-act="omit" aria-pressed="${hidden}" data-id="${e.id}" aria-label="${esc(e.title)} · ${hidden ? 'Özete Dâhil Et' : 'Özet Dışında Bırak'}">${icon(hidden ? 'eyeOff' : 'eye')}</button></td></tr>`;
+   <td><button class="omit" data-act="omit" aria-pressed="${hidden}" data-id="${e.id}" aria-label="${esc(e.title)} · ${hidden ? 'Özete Ekle' : 'Özet Dışında Bırak'}">${icon(hidden ? 'eyeOff' : 'eye')}</button></td></tr>`;
   }
   function table(rows) {
     return `<div class="tx-wrap"><table class="tx-table"><thead><tr><th>İşlem</th><th>Tutar</th><th aria-label="Görünüm"></th></tr></thead><tbody>${order(
@@ -303,8 +303,8 @@ export function createOverview({ read, render, edit }) {
             table(r.candidates)
           : r.count
             ? plot(r)
-            : `<div class="summary-empty">${icon('review')}<strong>${!r.all.length ? 'Bu Dönemde Harcama Yok' : 'Özete Dâhil Edilen İşlem Yok'}</strong>
-     ${!r.all.length ? '<button class="pill-btn" data-act="add">Harcama Ekle</button>' : count() ? '<button class="pill-btn" data-act="reports-reset">Filtreleri Temizle</button>' : '<button class="pill-btn" data-act="include-all">İşlemleri Dâhil Et</button>'}</div>`) +
+            : `<div class="summary-empty">${icon('review')}<strong>${!r.all.length ? 'Bu Dönemde Harcama Yok' : 'Özette Gösterilecek İşlem Yok'}</strong>
+     ${!r.all.length ? '<button class="pill-btn" data-act="add">Harcama Ekle</button>' : count() ? '<button class="pill-btn" data-act="reports-reset">Filtreleri Temizle</button>' : '<button class="pill-btn" data-act="include-all">İşlemleri Göster</button>'}</div>`) +
       (r.count
         ? `<div class="report-foot"><span>Harcama Yapılan Gün<b>${r.distinctDays}</b></span><span>Farklı İş Yeri<b>${r.merchants}</b></span></div>`
         : '')

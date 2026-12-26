@@ -423,7 +423,9 @@ try {
     (m) => m.method === 'sendDocument' && m.caption?.includes('Portföy Özeti'),
   );
   assert.match(port.caption, /260,00 TL/);
-  assert.match(port.caption, /%30/);
+  assert.match(port.caption, /1 Açık Pozisyon · 1 Fiyat Bulundu/);
+  assert.match(port.caption, /Maliyete Göre Getiri · \+%30/);
+  assert.ok(port.png.includes('/DCTDecode'), 'Telegram PDF’sinde BIST logosu yok.');
   assert.equal(port.png.subarray(0, 5).toString(), '%PDF-');
   assert.equal(port.mime, 'application/pdf');
   await post('/api/investment-report', { market: 'bist' }, '', 401);
@@ -433,6 +435,7 @@ try {
     (m) => m.method === 'sendDocument' && m.caption?.includes('Borsa İstanbul'),
   );
   assert.match(one.name, /Cep-Payi-bist-/);
+  assert.ok(one.png.includes('/DCTDecode'));
   await api('investment-report', { market: 'bist' }, 429);
   console.log('Telegram ve PWA isteklerinde PDF, yetki kontrolü ve yinelenen istek sınaması geçti.');
   const change = operation('add', { ...op.value, title: 'Sabah Kahvesi', category: 'yemek' });

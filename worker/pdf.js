@@ -1,5 +1,6 @@
 import { PDFDocument, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
+import { reportMarks } from './invest-marks.js';
 import { investmentPages } from './invest-pdf.js';
 import { raster } from './raster.js';
 import { itemDetail } from '../web/js/parse.js';
@@ -33,7 +34,7 @@ const date = (d) => d.split('-').reverse().join('.');
 const period = (p) => periodName(p.key) + ' ' + p.key.slice(0, 4);
 const highlight = (s) => (s.length > 25 ? s.slice(0, 24) + '…' : s);
 
-export async function reportPdf(r, wasm, ttf) {
+export async function reportPdf(r, wasm, ttf, requestLogo) {
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
   const font = await doc.embedFont(new Uint8Array(ttf), { subset: false });
@@ -69,7 +70,20 @@ export async function reportPdf(r, wasm, ttf) {
     page.drawImage(icons.get(key), { x, y: H - y - size, width: size, height: size });
   }
   if (r.finance) {
+    const marks = await reportMarks(doc, r.rows, wasm, requestLogo);
     await investmentPages(r, {
+      mark(key, x, y, size) {
+        const image = marks.get(key);
+        if (!image) return false;
+        box(x, y, size, size, '#ffffff');
+        page.drawImage(image, {
+          x: x + 0.65,
+          y: H - y - size + 0.65,
+          width: size - 1.3,
+          height: size - 1.3,
+        });
+        return true;
+      },
       box,
       dot,
       text,
@@ -94,7 +108,7 @@ export async function reportPdf(r, wasm, ttf) {
   const count = r.groups.reduce((acc, g) => acc + g.count, 0);
   text('Toplam Harcama', L + 18, 141, 11, '#c1efdb');
   text(money(f.spent), L + 18, 175, 26, white, 'left', 241);
-  text(count + ' işlem · ' + r.groups.length + ' kategori', L + 18, 208, 11, '#c1efdb');
+  text(count + ' İşlem · ' + r.groups.length + ' Kategori', L + 18, 208, 11, '#c1efdb');
   box(L + 278, 131, 1, 82, '#40907a');
   const stat = (key, value, y) => {
     text(key, L + 296, y, 10, '#c1efdb');

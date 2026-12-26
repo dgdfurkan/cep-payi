@@ -1,6 +1,14 @@
-import { assetName, marketIcons, markets, quoteUnit, unit, cryptoMarket } from '../web/js/invest.js';
+import {
+  assetName,
+  marketIcons,
+  markets,
+  quoteUnit,
+  unit,
+  cryptoMarket,
+  returnOnCost,
+} from '../web/js/invest.js';
 import { money, now, short } from '../web/js/domain.js';
-import { fixedNumber, reportPct, signedTL } from './invest-report.js';
+import { fixedNumber, positionCounts, reportPct, signedTL } from './invest-report.js';
 
 const ink = '#133334',
   dim = '#526b70',
@@ -15,7 +23,7 @@ const ink = '#133334',
 const hues = ['#079574', '#467bd6', '#d89539', '#9065bd', '#d35c76', '#25899d', '#778884'];
 const tone = (v) => (v > 0 ? green : v < 0 ? red : dim);
 const when = (quote) => {
-  if (!quote) return 'Fiyat yok';
+  if (!quote) return 'Fiyat Yok';
   const d = now(quote.at);
   return d.date.split('-').reverse().join('.') + (quote.daily ? '' : ' ' + d.time);
 };
@@ -38,7 +46,34 @@ const compact = (s) => (s.length > 35 ? s.slice(0, 34) + '…' : s);
 const share = (r, t) => (t.value ? (100 * r.value) / t.value : 0);
 
 // Metin, grafikler ve satırlar aynı fiyat anından oluşturulur.
-export async function investmentPages(pdf, { box, dot, text, glyph, page }) {
+export async function investmentPages(pdf, { box, dot, text, glyph, page, mark }) {
+  // Aynı sembol, raporun bütün bölümlerinde aynı görsel kimlikle yer alır.
+  async function emblem(r, x, cy, size) {
+    if (mark(r.key, x, cy - size / 2, size)) return;
+    const metal = r.market === 'gold' || r.symbol === 'ALTIN.S1';
+    const tint = metal ? '#9c6614' : green;
+    dot(x + size / 2, cy, size / 2, metal ? '#fff1c9' : '#dcefe9');
+    if (metal || r.market === 'fx') {
+      const side = size * 0.72;
+      await glyph(
+        metal ? 'bullion' : marketIcons[r.market],
+        tint,
+        x + (size - side) / 2,
+        cy - side / 2,
+        side,
+      );
+    } else {
+      text(
+        r.symbol.slice(0, 2),
+        x + size / 2,
+        cy + size * 0.135,
+        size * 0.39,
+        tint,
+        'center',
+        size * 0.84,
+      );
+    }
+  }
   const { rows, total: t, stamp } = pdf,
     perPage = 10,
     shortReport = rows.length <= 3,
@@ -48,7 +83,7 @@ export async function investmentPages(pdf, { box, dot, text, glyph, page }) {
     page();
     await glyph('wallet', green, 36, 24, 21);
     text('Cep Payı', 63, 41, 15, green);
-    text(pdf.example ? 'Örnek Rapor · Temsilî Veriler' : 'Yatırım Raporu', 145, 40, 10, dim);
+    text(pdf.example ? 'Örnek Rapor · Kurgusal Veriler' : 'Yatırım Raporu', 145, 40, 10, dim);
     text(day, 559, 40, 10, dim, 'right', 240);
     box(36, 55, 523, 0.8, line);
     box(36, 800, 523, 0.75, line);
@@ -63,29 +98,21 @@ export async function investmentPages(pdf, { box, dot, text, glyph, page }) {
   box(36, 113, 523, 119, pine);
   text(t.missing ? 'Fiyatı Bulunan Varlıklar' : 'Piyasa Değeri', 53, 139, 11, mint);
   text(t.priced ? money(t.value) : 'Fiyat Bekleniyor', 53, 174, 25, white, 'left', 243);
-  text(
-    rows.length + ' açık pozisyon   ·   ' + t.priced + ' fiyat bulundu',
-    53,
-    208,
-    10,
-    mint,
-    'left',
-    246,
-  );
+  text(positionCounts(pdf), 53, 208, 10, mint, 'left', 246);
   box(309, 130, 1, 85, '#458f79');
   for (const [i, [name, v]] of [
-    ['Maliyet', t.priced ? money(t.cost) : 'Hesaplanamadı'],
-    ['Kâr / Zarar', t.priced ? signedTL(t.gain) : 'Hesaplanamadı'],
-    ['Getiri', t.priced ? reportPct(t.pct) : 'Hesaplanamadı'],
+    ['Alış Maliyeti', t.priced ? money(t.cost) : 'Hesaplanamadı'],
+    ['Kazanç / Kayıp', t.priced ? signedTL(t.gain) : 'Hesaplanamadı'],
+    ['Maliyete Göre Getiri', t.pct != null ? reportPct(t.pct) : 'Hesaplanamadı'],
   ].entries()) {
-    text(name, 325, 140 + i * 34, 10, mint);
-    text(v, 542, 141 + i * 34, 12, white, 'right', 143);
+    text(name, 325, 140 + i * 34, 10, mint, 'left', 101);
+    text(v, 542, 141 + i * 34, 12, white, 'right', 111);
   }
   const stats = [
-    ['Kârda', pdf.gains, green],
-    ['Zararda', pdf.losses, red],
+    ['Artıda', pdf.gains, green],
+    ['Ekside', pdf.losses, red],
     ['Başabaş', t.priced - pdf.gains - pdf.losses, dim],
-    ['Eksik Fiyat / Kur', t.missing, amber],
+    ['Eksik Veri', t.missing, amber],
   ];
   stats.forEach(([name, count, c], i) => {
     const x = 36 + 133 * i;
@@ -98,50 +125,41 @@ export async function investmentPages(pdf, { box, dot, text, glyph, page }) {
     box(36, y0, 523, 28, pine);
     text('Varlık / Miktar', 45, y0 + 18, 9.6, white);
     for (const [v, right] of [
-      ['Birim Fiyat', 254],
-      ['Değişim', 325],
-      ['Değer / Maliyet', 442],
-      ['Kâr / Zarar', 550],
+      ['Birim Fiyat', 258],
+      ['Değer / Maliyet', 378],
+      ['Kazanç / Kayıp', 478],
+      ['Getiri', 550],
     ])
       text(v, right, y0 + 18, 9.4, white, 'right');
     for (const [idx, r] of items.entries()) {
       const y = y0 + 29 + idx * 60;
       if (idx % 2 === 0) box(36, y, 523, 60, grey);
-      await glyph(r.symbol === 'ALTIN.S1' ? 'bullion' : marketIcons[r.market], green, 44, y + 7, 14);
-      text(assetName(r), 63, y + 19, 11, ink, 'left', 89);
-      text(fixedNumber(r.quantity, 8) + ' ' + unit(r), 45, y + 34, 9.2, dim, 'left', 107);
+      await emblem(r, 44, y + 21, 29);
+      text(assetName(r), 80, y + 18, 11, ink, 'left', 78);
+      text(fixedNumber(r.quantity, 8) + ' ' + unit(r), 80, y + 33, 9.1, dim, 'left', 78);
       text(
         r.q ? price(r.q.price, r.market) : 'Fiyat Eksik',
-        254,
-        y + 19,
-        10.2,
+        258,
+        y + 18,
+        10,
         r.q ? ink : amber,
         'right',
-        98,
+        92,
       );
-      text('Ort. ' + price(r.avg, r.market), 254, y + 34, 8.6, dim, 'right', 98);
-      text(reportPct(r.dayPct), 325, y + 19, 10, tone(r.dayPct), 'right', 62);
-      text(
-        cryptoMarket(r.market) && (!r.q?.referenceOnly || r.q?.rolling24h) ? '24 Saat' : 'Günlük',
-        325,
-        y + 34,
-        8.6,
-        dim,
-        'right',
-      );
+      text('Ort. ' + price(r.avg, r.market), 258, y + 33, 8.6, dim, 'right', 93);
       text(
         r.value == null ? 'Hesaplanamadı' : money(r.value),
-        442,
-        y + 19,
-        10,
+        378,
+        y + 18,
+        10.2,
         r.value == null ? amber : ink,
         'right',
-        110,
+        112,
       );
-      text(money(r.cost), 442, y + 34, 9.3, dim, 'right', 109);
-      text(r.gain == null ? 'Yok' : signedTL(r.gain), 550, y + 19, 10.5, tone(r.gain), 'right', 102);
-      text(reportPct(r.pct), 550, y + 34, 9.4, tone(r.gain), 'right', 102);
-      const detail = r.q ? compact(r.q.source) + ' · ' + when(r.q) : 'Fiyat alınamadı';
+      text(money(r.cost), 378, y + 33, 9.3, dim, 'right', 112);
+      text(r.gain == null ? 'Yok' : signedTL(r.gain), 478, y + 22, 10.5, tone(r.gain), 'right', 94);
+      text(reportPct(r.pct), 550, y + 22, 11, tone(r.pct), 'right', 65);
+      const detail = r.q ? compact(r.q.source) + ' · ' + when(r.q) : 'Fiyat Alınamadı';
       const currency = r.fx
         ? ' · ' +
           (r.fx.referenceOnly ? r.fx.source.split(' · ')[0] + ' ' : '') +
@@ -164,9 +182,11 @@ export async function investmentPages(pdf, { box, dot, text, glyph, page }) {
     await detailRows(rows, 321);
     y = rows.length === 3 ? 554 : rows.length === 2 ? 495 : 446;
   } else {
-    text('Değer Dağılımı', 36, 315, 15);
-    text('Piyasa Değeri', 448, 315, 9, dim, 'right');
-    text('Kâr / Zarar', 559, 315, 9, dim, 'right');
+    text('Varlık Dağılımı', 36, 315, 14);
+    text('Portföydeki Payı', 244, 315, 9.3, dim, 'right', 85);
+    text('Piyasa Değeri', 357, 315, 9.3, dim, 'right', 103);
+    text('Kazanç / Kayıp', 465, 315, 9.3, dim, 'right', 100);
+    text('Getiri', 559, 315, 9.3, dim, 'right', 82);
     const valued = rows.filter((r) => r.value !== null);
     const top = valued.slice(0, valued.length > 7 ? 6 : 7);
     const others = valued.slice(top.length);
@@ -175,19 +195,30 @@ export async function investmentPages(pdf, { box, dot, text, glyph, page }) {
         other: true,
         value: others.reduce((sum, r) => sum + r.value, 0),
         gain: others.reduce((sum, r) => sum + r.gain, 0),
+        cost: others.reduce((sum, r) => sum + r.cost, 0),
       });
     let x = 36;
-    top.forEach((r, i) => {
+    for (const [i, r] of top.entries()) {
       const w = (523 * share(r, t)) / 100;
       if (w > 0) box(x, 329, Math.max(0.2, w - 1.4), 10, hues[i]);
       x += w;
-      const y = 362 + i * 21.5;
-      dot(41, y - 3, 3.7, hues[i]);
-      text(r.other ? 'Diğer Varlıklar (' + others.length + ')' : label(r), 53, y, 10, ink, 'left', 166);
-      text('%' + fixedNumber(share(r, t)), 290, y, 10, dim, 'right', 58);
-      text(money(r.value), 448, y, 10, ink, 'right', 141);
-      text(signedTL(r.gain), 559, y, 10, tone(r.gain), 'right', 105);
-    });
+      const y = 360 + i * 25;
+      dot(40, y - 3, 3.5, hues[i]);
+      if (!r.other) await emblem(r, 50, y - 3, 20);
+      text(
+        r.other ? 'Diğer Varlıklar (' + others.length + ')' : label(r),
+        r.other ? 50 : 76,
+        y,
+        10,
+        ink,
+        'left',
+        r.other ? 115 : 98,
+      );
+      text('%' + fixedNumber(share(r, t)), 244, y, 10, dim, 'right', 62);
+      text(money(r.value), 357, y, 10.3, ink, 'right', 106);
+      text(signedTL(r.gain), 465, y, 10, tone(r.gain), 'right', 101);
+      text(reportPct(returnOnCost(r.value, r.cost)), 559, y, 10.6, tone(r.gain), 'right', 82);
+    }
     if (!top.length)
       text(
         'Güncel değer hesaplanamadı. Tüm pozisyonlar ve maliyetleri sonraki sayfalarda.',
@@ -196,51 +227,63 @@ export async function investmentPages(pdf, { box, dot, text, glyph, page }) {
         11,
         dim,
       );
-    y = top.length ? Math.max(448, Math.round(374 + top.length * 21.5)) : 411;
+    y = top.length ? Math.max(448, Math.round(369 + top.length * 25)) : 411;
   }
   text('Öne Çıkanlar', 36, y, 15);
   const topProfit = pdf.winners[0],
-    rising = pdf.positiveDelta[0];
-  for (const [index, [name, r, amount, ic]] of [
-    ['En Yüksek Kâr', topProfit, topProfit ? signedTL(topProfit.gain) : '', 'invest'],
-    ['En Yüksek Artış', rising, rising ? reportPct(rising.dayPct) : '', 'plotline'],
+    best = pdf.bestReturns[0];
+  for (const [i, [name, r, amount, ic]] of [
+    ['En Yüksek Kazanç', topProfit, topProfit ? signedTL(topProfit.gain) : '', 'invest'],
+    ['En Yüksek Getiri Oranı', best, best ? reportPct(best.pct) : '', 'plotline'],
   ].entries()) {
-    const left = 36 + index * 267;
-    box(left, y + 13, 256, 61, '#eaf6f0');
-    await glyph(ic, green, left + 12, y + 23, 16);
-    text(name, left + 35, y + 36, 10, green);
-    text(r ? label(r) : 'Uygun veri yok', left + 13, y + 60, 11, ink, 'left', 122);
-    text(amount, left + 242, y + 60, 12, green, 'right', 104);
+    const left = 36 + i * 267;
+    box(left, y + 12, 256, 60, '#eaf6f0');
+    await glyph(ic, green, left + 12, y + 21, 15);
+    text(name, left + 34, y + 33, 10, green);
+    if (r) await emblem(r, left + 11, y + 53, 21);
+    text(
+      r ? label(r) : 'Bu ölçüte uyan varlık yok.',
+      left + (r ? 39 : 13),
+      y + 57,
+      10.5,
+      ink,
+      'left',
+      r ? 98 : 222,
+    );
+    text(amount, left + 242, y + 57, 11.8, green, 'right', 100);
   }
-  const watch = pdf.rebound.slice(0, 3);
-  const hasStocks = rows.some(
-    (r) => r.market === 'us' || (r.market === 'bist' && r.symbol !== 'ALTIN.S1'),
-  );
+  const stocks = rows.some((r) => r.market === 'us' || (r.market === 'bist' && r.symbol !== 'ALTIN.S1'));
+  const signals = (stocks ? pdf.rebound : pdf.bestReturns).slice(0, 3);
+  const sy = y + (shortReport ? 92 : 98);
   text(
-    hasStocks ? 'Maliyetinin Altında Toparlanan Hisseler' : 'Maliyetine Göre Kârda Olanlar',
+    stocks ? 'Yükselen Ancak Maliyetini Karşılamayan Hisseler' : 'Getiri Oranına Göre İlk Üç Varlık',
     36,
-    y + (shortReport ? 95 : 102),
-    12,
+    sy,
+    11.5,
   );
-  const signals = hasStocks ? watch : pdf.winners.slice(0, 3);
+  for (const [i, r] of signals.entries()) {
+    const left = 36 + i * 176;
+    await emblem(r, left, sy + 17, 18);
+    text(label(r), left + 23, sy + 20, 9.5, ink, 'left', 85);
+    text(reportPct(r.pct), left + 160, sy + 20, 10, tone(r.pct), 'right', 50);
+  }
+  if (!signals.length)
+    text(
+      stocks
+        ? 'Bu ölçütleri karşılayan hisse bulunmuyor.'
+        : 'Güncel verilerle kazanç sağlayan bir pozisyon bulunmuyor.',
+      36,
+      sy + 20,
+      10,
+      dim,
+    );
   text(
-    signals.length
-      ? signals.map((r) => label(r) + '  ' + reportPct(hasStocks ? r.dayPct : r.pct)).join('      ')
-      : 'Bu ölçütü karşılayan güncel pozisyon yok.',
+    stocks
+      ? 'Fiyatı önceki kapanışın üzerine çıkan hisseler arasından alış maliyetine en çok yaklaşanlar gösterilir.'
+      : 'Varlıklar, TL cinsinden alış maliyetine göre hesaplanan getiri oranına göre sıralanır.',
     36,
-    y + (shortReport ? 113 : 124),
-    10,
-    green,
-    'left',
-    523,
-  );
-  text(
-    hasStocks
-      ? 'Son seansta yükselip TL bazında hâlâ zararda olan ilk üç hisse gösterilir.'
-      : 'TL bazında en yüksek kârı sağlayan ilk üç pozisyonun getiri oranı gösterilir.',
-    36,
-    y + (shortReport ? 130 : 144),
-    9.5,
+    sy + 39,
+    9.1,
     dim,
     'left',
     523,
@@ -248,48 +291,31 @@ export async function investmentPages(pdf, { box, dot, text, glyph, page }) {
   const warn = t.missing + pdf.saved + pdf.stale + pdf.references;
   box(36, 696, 523, 89, warn ? '#fff5e8' : grey);
   text(warn ? 'Veri Durumu' : 'Hesaplama Notu', 49, 716, 10.5, warn ? amber : green);
-  text(
-    warn
-      ? `Eksik fiyat veya kur · ${t.missing}     Kayıtlı fiyat · ${pdf.saved}     Önceki fiyat · ${pdf.stale}     Gösterge · ${pdf.references}`
-      : 'Kâr ve zarar, açık pozisyonların komisyon dâhil ortalama maliyetine göre hesaplanır.',
-    49,
-    736,
-    9.5,
-    ink,
-    'left',
-    499,
-  );
-  text(
-    pdf.references
-      ? 'Gösterge fiyatı veya kuru (' +
-          pdf.providers +
-          ') kullanılan pozisyonlar toplamda yer alır ancak öne çıkarılmaz.'
-      : warn
-        ? 'Fiyatı veya kuru eksik pozisyonlar toplama katılmaz. Kayıtlı ve eski fiyatlar ayrıntılarda belirtilir.'
-        : 'Günlük değişim hisselerde önceki kapanışa, kripto paralarda son 24 saate göre hesaplanır.',
-    49,
-    754,
-    9.2,
-    dim,
-    'left',
-    499,
-  );
-  text(
-    'Öne çıkanlar son 24 saatteki verilerden seçilir. Geçmiş performans gelecekteki getiriyi göstermez.',
-    49,
-    772,
-    9.2,
-    dim,
-    'left',
-    499,
-  );
+  const method =
+    'Getiri, elindeki varlığın güncel değeri ile alış maliyeti arasındaki farkın bu maliyete oranıdır.';
+  const note = pdf.references
+    ? 'Gösterge fiyatı veya kuru (' +
+      pdf.providers +
+      ') kullanılan varlıklar toplama katılır ancak öne çıkarılmaz.'
+    : warn
+      ? 'Fiyatı veya kuru eksik varlıklar hesaplama dışında tutulur. Eski fiyatlar tabloda belirtilir.'
+      : 'Alış komisyonları ve kur farkları hesaba katılır. Satılan paylar bu oranı etkilemez.';
+  const legend = shortReport
+    ? 'Güncel değer ve maliyet TL cinsindendir. Birim fiyat, işlem yapılan para birimiyle gösterilir.'
+    : 'Portföydeki pay, her varlığın raporda yer alan toplam piyasa değeri içindeki ağırlığını gösterir.';
+  const statusLine = `Eksik Veri · ${t.missing}      Kayıtlı Fiyat · ${pdf.saved}      Önceki Fiyat · ${pdf.stale}      Gösterge · ${pdf.references}`;
+  text(warn ? statusLine : method, 49, 736, 9.3, ink, 'left', 499);
+  text(note, 49, 754, 9.2, dim, 'left', 499);
+  text(warn ? method : legend, 49, 772, 9.2, dim, 'left', 499);
   if (shortReport) return;
   for (let startAt = 0; startAt < rows.length; startAt += perPage) {
     await start(2 + startAt / perPage);
     const items = rows.slice(startAt, startAt + perPage);
     text('Pozisyon Ayrıntıları', 36, 88, 19);
     text(
-      startAt + 1 + ' ile ' + (startAt + items.length) + ' arası · Toplam ' + rows.length,
+      rows.length === items.length
+        ? rows.length + ' Açık Pozisyon'
+        : 'Bu Sayfada ' + items.length + ' Pozisyon · Toplam ' + rows.length,
       559,
       87,
       10,
@@ -304,27 +330,28 @@ export async function investmentPages(pdf, { box, dot, text, glyph, page }) {
         const max = Math.max(1, ...bars.map((r) => Math.abs(r.gain)));
         const labelY = bottom + 75;
         text(
-          rows.length === items.length ? 'Kâr ve Zarar Karşılaştırması' : 'Bu Sayfadaki Pozisyonlar',
+          rows.length === items.length ? 'Kazanç ve Kayıp Karşılaştırması' : 'Bu Sayfadaki Pozisyonlar',
           36,
           labelY,
           14,
         );
-        text('Zarar', 293, labelY, 9, red, 'right');
-        text('Kâr', 310, labelY, 9, green);
+        text('Kayıp', 293, labelY, 9, red, 'right');
+        text('Kazanç', 310, labelY, 9, green);
         const step = Math.min(29, (781 - labelY - 24) / (bars.length - 1));
-        bars.forEach((r, i) => {
+        for (const [i, r] of bars.entries()) {
           const cy = labelY + 24 + i * step;
           const w = (Math.abs(r.gain) * 136) / max;
-          text(label(r), 36, cy + 3, 9.7, ink, 'left', 119);
+          await emblem(r, 36, cy, Math.min(19, step - 1.5));
+          text(label(r), 60, cy + 3, 9.7, ink, 'left', 97);
           box(166, cy - 3, 272, 6, grey);
           if (w) box(r.gain >= 0 ? 302 : 302 - w, cy - 3, w, 6, r.gain > 0 ? '#0b9973' : '#dc6468');
           box(301.6, cy - 6, 0.8, 12, dim);
           text(signedTL(r.gain), 559, cy + 3, 10, tone(r.gain), 'right', 113);
-        });
+        }
       }
     }
     text(
-      'Tutarlar TL cinsindendir. Birim fiyat ve ortalama maliyet işlem para biriminde gösterilir.',
+      'Birim fiyat ve ortalama birim maliyeti, işlemin yapıldığı para birimiyle gösterilir. Diğer tutarlar TL cinsindendir.',
       36,
       bottom,
       9,
@@ -333,7 +360,7 @@ export async function investmentPages(pdf, { box, dot, text, glyph, page }) {
       523,
     );
     text(
-      'Değişim yerel fiyata aittir. Kâr ve zarar hesabına kur farkı ve alış komisyonları dâhildir.',
+      'Getiri, eldeki miktarın alış maliyetine göre hesaplanır. Bu hesapta alış komisyonları ve kur farkları dikkate alınır.',
       36,
       bottom + 17,
       9,
@@ -342,7 +369,7 @@ export async function investmentPages(pdf, { box, dot, text, glyph, page }) {
       523,
     );
     text(
-      'Saatler İstanbul saatidir. Önceki güne ait hisse fiyatları ve 24 saatten eski veriler işaretlenir.',
+      'Tüm saatler İstanbul saatidir. Önceki seansa ait fiyatlar ve 24 saatten eski veriler ayrıca işaretlenir.',
       36,
       bottom + 34,
       9,

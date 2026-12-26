@@ -35,7 +35,7 @@ for (const [key, file] of [
 ]) {
   const report = portfolioData(trades, quotes, key, at);
   report.example = true;
-  const bytes = await reportPdf(report, wasm, font);
+  const bytes = await reportPdf(report, wasm, font, fetch);
   writeFileSync('output/pdf/Cep-Payi-Ornek-' + file + '.pdf', bytes);
   console.log(key, report.rows.length, report.total.value, report.total.gain, bytes.length);
 }

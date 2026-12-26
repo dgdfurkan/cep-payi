@@ -96,6 +96,26 @@ async function persist(store, url, blob, at) {
     await Promise.all(discard.slice(0, 25).map((k) => store.delete(k)));
   }
 }
+// İlk açılışı ağırlaştırma. Sadece kaynakların hiçbirinde bulunamayan BIST simgelerinde kullan.
+let backup;
+async function packagedLogo(url) {
+  if (!url.startsWith(bistArchive)) return;
+  const symbol = /\/([A-Z0-9]{1,12})\.png$/.exec(url)?.[1];
+  if (!symbol) return;
+  backup ??= fetch(new URL('../icons/bist.json', import.meta.url), {
+    credentials: 'omit',
+    signal: AbortSignal.timeout(5500),
+  })
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null);
+  const data = await backup;
+  if (!data) {
+    backup = null;
+    return;
+  }
+  if (!Object.hasOwn(data, symbol)) return;
+  return new Blob([Uint8Array.from(atob(data[symbol]), (c) => c.charCodeAt(0))], { type: 'image/jpeg' });
+}
 async function retrieve(url, force) {
   let store;
   try {
@@ -129,7 +149,7 @@ async function retrieve(url, force) {
         priority: 'low',
         signal: controller.signal,
       });
-      if (!response.ok) continue;
+      if (!response.ok || response.headers.get('x-logo-fallback')) continue;
       const blob = await response.blob();
       const img = await decode(blob);
       const at = Date.now();
@@ -141,6 +161,18 @@ async function retrieve(url, force) {
     } finally {
       clearTimeout(timer);
     }
+  }
+  if (!prior) {
+    try {
+      const blob = await packagedLogo(url);
+      if (blob) {
+        const img = await decode(blob),
+          at = Date.now();
+        remember(url, img, at + maxAge);
+        await persist(store, url, blob, at).catch(() => {});
+        return 'updated';
+      }
+    } catch {}
   }
   remember(url, prior || null, Date.now() + 120000);
   return prior ? 'kept' : 'missing';

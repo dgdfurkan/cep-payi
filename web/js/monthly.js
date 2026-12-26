@@ -63,7 +63,7 @@ export const billRows = (r) =>
           ' · ' +
           periodName(p.key) +
           ' dönemi' +
-          (!p.tracked ? ' · Toplama dâhil değil' : ''),
+          (!p.tracked ? ' · Toplama Katılmadı' : ''),
         p.cents ? money(p.cents) : 'Tutar yok',
       );
     })
@@ -110,7 +110,7 @@ function content(r, demo, period, selectors) {
  }
  ${
    paid.length
-     ? `<section class="mr-panel"><h3>Faturalar ve Abonelikler</h3><div class="mr-pair"><div>Harcamalara Dâhil<b>${money(fixed)}</b></div><div>Toplamdaki Payı<b>${pct(fixed, f.spent)}</b></div></div>
+     ? `<section class="mr-panel"><h3>Faturalar ve Abonelikler</h3><div class="mr-pair"><div>Harcamalara Eklenen<b>${money(fixed)}</b></div><div>Toplamdaki Payı<b>${pct(fixed, f.spent)}</b></div></div>
  ${billRows(r)}
  <p>Ödemeler ödeme gününe göre sıralanır. Kredi kartı ekstreleri harcama toplamına eklenmez.</p></section>`
      : ''

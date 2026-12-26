@@ -56,7 +56,7 @@ async function route(req, env) {
   const url = new URL(req.url);
   const path = url.pathname;
   if (path === '/health')
-    return json({ service: 'cep-payi', version: '0.11.2', telegram: ready(env), voice: !!env.AI });
+    return json({ service: 'cep-payi', version: '0.12.0', telegram: ready(env), voice: !!env.AI });
   if (!path.startsWith('/api/') && path !== '/telegram/webhook') return env.ASSETS.fetch(req);
   if (req.method !== 'POST') return json({ error: 'Bu istek desteklenmiyor.' }, 405);
   const quick = path === '/api/quick';
@@ -245,7 +245,7 @@ export class Account extends DurableObject {
         this.env,
         msg.session ? await sessionSummary(this.db.read(), msg.session, this.db) : msg,
         (chart) => pngChart(chart, wasm, font),
-        (pdf) => reportPdf(pdf, wasm, font),
+        (pdf) => reportPdf(pdf, wasm, font, fetch),
       ),
     );
     const next = Math.min(this.db.next() ?? Infinity, this.db.nextEvent() ?? Infinity);

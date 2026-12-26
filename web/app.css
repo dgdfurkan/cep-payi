@@ -5191,18 +5191,37 @@ html.dc-open body {
 .iv-bars button {
   width: 100%;
   display: grid;
-  grid-template-columns: 25% 1fr 32%;
+  grid-template-columns: 26px 22% minmax(0, 1fr) 34%;
   align-items: center;
   text-align: left;
   gap: 6px;
-  min-height: 34px;
+  min-height: 39px;
   font-size: 11.5px;
   font-weight: 700;
   overflow-wrap: anywhere;
 }
-.iv-bars button > span {
+.iv-bars button > span:not(.asset-mark) {
   color: var(--label);
 }
+.iv-bars .asset-mark {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  font-size: 10px;
+}
+.iv-bars .asset-mark img {
+  padding: 2px;
+}
+.iv-bars .asset-mark .i {
+  width: 16px;
+  height: 16px;
+}
+.iv-bars strong small {
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+}
+
 .iv-bars strong {
   text-align: right;
 }

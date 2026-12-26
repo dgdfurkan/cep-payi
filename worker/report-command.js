@@ -44,7 +44,7 @@ function dates(query) {
   return [];
 }
 const how =
-  'Başlangıç ve bitiş tarihlerini birlikte yaz. Her iki gün de rapora dâhildir.\n\n<code>/rapor 01.01.2027 15.01.2027</code>';
+  'Başlangıç ve bitiş tarihlerini birlikte yaz. Rapor, her iki günü de kapsar.\n\n<code>/rapor 01.01.2027 15.01.2027</code>';
 const menu = () => ({
   text: '<b>Ayrıntılı Rapor</b>\nPDF için bir dönem seç. Özel bir aralık için iki tarih yazabilirsin.\n\n<code>/rapor 01.01.2027 15.01.2027</code>',
   reply_markup: buttons(

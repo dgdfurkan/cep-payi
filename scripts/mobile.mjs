@@ -11,6 +11,7 @@ const types = {
   '.css': 'text/css',
   '.js': 'text/javascript',
   '.png': 'image/png',
+  '.json': 'application/json',
   '.ttf': 'font/ttf',
   '.webmanifest': 'application/manifest+json',
 };

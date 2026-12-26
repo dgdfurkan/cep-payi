@@ -15,7 +15,11 @@ import {
   listedBinanceQuote,
   okxQuote,
 } from '../worker/market.js';
-import { portfolioData } from '../worker/invest-report.js';
+import { portfolioData, reportCaption } from '../worker/invest-report.js';
+import { investmentPages } from '../worker/invest-pdf.js';
+import { reportMarks } from '../worker/invest-marks.js';
+import { stockTimeline } from '../web/js/returns.js';
+import { positions, totals } from '../web/js/invest.js';
 import { reportPdf } from '../worker/pdf.js';
 
 const when = (stamp) => Date.parse(stamp + ':00+03:00');
@@ -398,4 +402,123 @@ test('OKX gösterge kaynağı vadeli sözleşmeleri, ters işlem çiftlerini ve 
   assert.equal(pdf.rows[0].q.rolling24h, true);
   assert.match(caption, /OKX gösterge/);
   assert.equal(pdf.positiveDelta.length, 0);
+});
+
+async function printReport(r) {
+  const words = [],
+    logos = [];
+  await investmentPages(r, {
+    page() {},
+    dot() {},
+    box() {},
+    glyph() {},
+    text(s) {
+      words.push(s);
+    },
+    mark(key) {
+      logos.push(key);
+      return true;
+    },
+  });
+  return { text: words.join('\n'), logos };
+}
+test('Kısmi satış ve iki alış sonrasında PDF, Telegram ve geçmiş yalnız eldeki payların getirisini gösterir', async () => {
+  const stamp = when('2025-01-08T14:00');
+  const trades = [
+    buy('THYAO', { quantity: 50, price: 78, fee: 100 }),
+    buy('THYAO', { quantity: 50, price: 119, fee: 50, date: '2025-01-03' }),
+    buy('THYAO', { quantity: 20, price: 310, side: 'sell', date: '2025-01-06' }),
+  ];
+  const prices = { 'bist:THYAO': quote(125, -6.75, stamp) };
+  const report = portfolioData(trades, prices, 'bist-close', stamp);
+  const held = positions(trades, prices);
+  const last = stockTimeline(held, {}, '2025-01-08').points.at(-1);
+  assert.equal(held[0].quantity, 80);
+  assert.equal(held[0].cost, 800000);
+  assert.equal(held[0].realized, 420000);
+  assert.equal(held[0].gain, 200000);
+  for (const pct of [report.total.pct, report.rows[0].pct, totals(held).pct, last.pct])
+    assert.equal(pct, 25);
+  const caption = reportCaption(report);
+  const { text } = await printReport(report);
+  assert.match(caption, /Maliyete Göre Getiri · \+%25/);
+  for (const output of [text, caption]) {
+    assert.match(output, /1 Açık Pozisyon · 1 Fiyat Bulundu/);
+    assert.match(output, /\+%25/);
+    assert.doesNotMatch(output, /6,75|[âÂ]|%62/);
+  }
+});
+test('En yüksek kazanç, maliyete göre en yüksek getiri ve portföydeki pay bağımsızdır', async () => {
+  const at = when('2025-01-08T14:00');
+  const items = [
+    buy('ASELS', { quantity: 90 }),
+    buy('THYAO', { quantity: 10 }),
+    buy('TUPRS'),
+    buy('TRALT'),
+    buy('AAAA'),
+  ];
+  const prices = {
+    'bist:ASELS': quote(110, -7.33, at),
+    'bist:THYAO': quote(140, -2.19, at),
+    'bist:TUPRS': quote(80, 9.47, at),
+    'bist:TRALT': quote(90, 1.15, at),
+  };
+  const r = portfolioData(items, prices, 'bist', at);
+  assert.equal(r.winners[0].symbol, 'ASELS');
+  assert.equal(r.bestReturns[0].symbol, 'THYAO');
+  assert.equal(r.total.missing, 1);
+  assert.equal(r.total.pct, (1000 / 12000) * 100);
+  const { text, logos } = await printReport(r);
+  assert.match(text, /Portföydeki Payı/);
+  assert.match(text, /En Yüksek Getiri Oranı\nTHYAO\n\+%40/);
+  assert.match(text, /5 Açık Pozisyon · 4 Fiyat Bulundu/);
+  assert.match(text, /TRALT\n-%10/);
+  assert.doesNotMatch(text, /9,47|7,33|2,19|1,15|Günlük|Değişim|[âÂ]/);
+  assert.ok(logos.filter((k) => k === 'bist:THYAO').length >= 4);
+  assert.ok(logos.includes('bist:AAAA'));
+});
+test('ABD hissesinin getirisinde alış kuru, güncel kur ve komisyon birlikte hesaba katılır', () => {
+  const at = when('2025-01-08T20:00');
+  const report = portfolioData(
+    [buy('AAPL', { market: 'us', quantity: 1, price: 99, fee: 1, fx: 30 })],
+    { 'us:AAPL': quote(90, -10, at), 'fx:USD': quote(40, 2, at) },
+    'us',
+    at,
+  );
+  assert.equal(report.rows[0].pct, 20);
+  assert.equal(report.total.pct, 20);
+  assert.match(reportCaption(report), /Getiri · \+%20/);
+});
+test('BIST logoları ağ olmadan gömülür. Tekrar eden logolar çoğaltılmaz, eksik görsel raporu engellemez', async () => {
+  const doc = await PDFDocument.create(),
+    wasm = readFileSync('node_modules/@resvg/resvg-wasm/index_bg.wasm');
+  const assets = [
+    bist,
+    bist,
+    { ...bist, symbol: 'TUPRS' },
+    { ...bist, symbol: 'ALTIN.S1' },
+    { market: 'binance', symbol: 'ETH' },
+    { market: 'binancetr', symbol: 'ETH' },
+    { market: 'us', symbol: 'XYZ' },
+  ];
+  const seen = [];
+  const marks = await reportMarks(doc, assets, wasm, async (url, options) => {
+    seen.push(url);
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.redirect, 'error');
+    if (url.includes('/crypto/ETH.'))
+      return new Response(readFileSync('web/icons/180.png'), {
+        headers: { 'Content-Type': 'image/png' },
+      });
+    if (url.includes('logoapi.sh')) throw Error('Çevrimdışı');
+    return new Response('bozuk', { headers: { 'Content-Type': 'image/png' } });
+  });
+  assert.equal(marks.get('bist:THYAO').height, 80);
+  assert.equal(marks.get('bist:TUPRS').height, 80);
+  assert.ok(!marks.has('bist:ALTIN.S1'));
+  assert.ok(!marks.has('us:XYZ'));
+  assert.ok(marks.has('binance:ETH'));
+  assert.equal(marks.get('binance:ETH'), marks.get('binancetr:ETH'));
+  assert.equal(seen.filter((url) => url.includes('ETH.')).length, 1);
+  assert.ok(!seen.some((url) => /THYAO|ALTIN|TUPRS/.test(url)));
 });

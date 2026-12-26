@@ -50,7 +50,10 @@ export function portfolioData(trades, prices, key, at = Date.now()) {
   const current = valued.filter((r) => !r.saved && !r.stale && !r.reference);
   const positiveDelta = current.filter((r) => r.dayPct > 0).sort((a, b) => b.dayPct - a.dayPct);
   const winners = current.filter((r) => r.gain > 0).sort((a, b) => b.gain - a.gain);
-  const rebound = positiveDelta.filter((r) => isStock(r) && r.gain < 0);
+  // Son seansın yönü yalnızca toparlanma işaretidir. Sıralama ve oranlar kalan maliyete dayanır.
+  const byReturn = (a, b) => b.pct - a.pct || b.gain - a.gain;
+  const bestReturns = winners.filter((r) => r.pct != null).sort(byReturn);
+  const rebound = positiveDelta.filter((r) => isStock(r) && r.gain < 0 && r.pct != null).sort(byReturn);
   const stamp = now(at);
   const keyDate = stamp.date + '-' + stamp.time.replace(':', '');
   return {
@@ -78,27 +81,35 @@ export function portfolioData(trades, prices, key, at = Date.now()) {
     gains: valued.filter((r) => r.gain > 0).length,
     losses: valued.filter((r) => r.gain < 0).length,
     winners,
+    bestReturns,
     positiveDelta,
     rebound,
   };
 }
 
+export const positionCounts = (pdf) =>
+  pdf.rows.length + ' Açık Pozisyon · ' + pdf.total.priced + ' Fiyat Bulundu';
+
 export function reportCaption(pdf) {
   const t = pdf.total,
-    lines = [
-      '<b>' + pdf.heading + '</b>',
-      pdf.rows.length + ' açık pozisyon · ' + pdf.stamp.time + ' TSİ',
-    ];
+    lines = ['<b>' + pdf.heading + '</b>', positionCounts(pdf) + ' · ' + pdf.stamp.time + ' TSİ'];
   if (t.priced)
     lines.push(
       (t.missing ? 'Fiyatı Bulunanlar' : 'Piyasa Değeri') + ' · ' + money(t.value),
-      'Maliyet · ' + money(t.cost),
-      'Kâr / Zarar · ' + signedTL(t.gain) + ' (' + reportPct(t.pct) + ')',
+      'Alış Maliyeti · ' + money(t.cost),
+      'Kazanç / Kayıp · ' + signedTL(t.gain),
+      'Maliyete Göre Getiri · ' + (t.pct == null ? 'Hesaplanamadı' : reportPct(t.pct)),
     );
   if (pdf.winners.length)
-    lines.push('En Yüksek Kâr · ' + assetName(pdf.winners[0]) + ' · ' + signedTL(pdf.winners[0].gain));
+    lines.push(
+      'En Yüksek Kazanç · ' + assetName(pdf.winners[0]) + ' · ' + signedTL(pdf.winners[0].gain),
+    );
+  const best = pdf.bestReturns[0];
+  if (best) lines.push('En Yüksek Getiri Oranı · ' + assetName(best) + ' · ' + reportPct(best.pct));
   if (t.missing) {
-    lines.push(t.missing + ' varlık için fiyat veya kur alınamadı. Bu varlıklar toplama katılmadı.');
+    lines.push(
+      t.missing + ' varlık için fiyat veya kur alınamadığından bu varlıklar hesaplamaya katılmadı.',
+    );
     const codes = pdf.rows
       .filter((r) => r.value == null)
       .map((r) => assetName(r) + (cryptoMarket(r.market) ? ' (' + markets[r.market] + ')' : ''));

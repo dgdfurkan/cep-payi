@@ -178,7 +178,7 @@ export function trade(raw, rev = UID(), today = now()) {
   if (certificate({ market, symbol }))
     check(Number.isInteger(quantity), 'Sertifika adedini tam sayı olarak gir.');
   if (market === 'gold' && symbol !== 'GRA')
-    check(Number.isInteger(quantity), 'Fizikî altın adedini tam sayı olarak gir.');
+    check(Number.isInteger(quantity), 'Altın adedini tam sayı olarak gir.');
   check(price > 0 && price <= 1e10 && price === Number(price.toFixed(8)), 'Birim fiyatı kontrol et.');
   check(
     fx > 0 && fx < 1e6 && fx === scaled(fx),
@@ -244,6 +244,12 @@ export function applyTrade(a, t) {
 
   return total;
 }
+// Güncel ve geçmiş pozisyonlarda aynı TL maliyeti kullanılır. Satış sonucu ayrı izlenir.
+export function returnOnCost(value, cost) {
+  return Number.isFinite(value) && Number.isFinite(cost) && cost > 0
+    ? ((value - cost) / cost) * 100
+    : null;
+}
 export function positions(trades, prices = {}) {
   const map = new Map();
   for (const t of [...trades].sort(ordered)) {
@@ -280,7 +286,7 @@ export function positions(trades, prices = {}) {
       rate,
       value,
       gain,
-      pct: gain == null || !a.cost ? null : (gain / a.cost) * 100,
+      pct: returnOnCost(value, a.cost),
       avg: a.quantity ? Number((a.native / a.quantity).toFixed(10)) : null,
       avgTL: a.quantity ? Number((a.cost / 100 / a.quantity).toFixed(10)) : null,
     };
@@ -288,7 +294,7 @@ export function positions(trades, prices = {}) {
 }
 export const positionSorts = {
   value: 'Toplam Değer',
-  gain: 'Kâr / Zarar (TL)',
+  gain: 'Kazanç / Kayıp (TL)',
   pct: 'Getiri (%)',
   name: 'Varlık Adı',
 };
@@ -321,7 +327,7 @@ export function totals(rows) {
     realized: sum(rows, 'realized'),
     missing: rows.length - priced.length,
     priced: priced.filter((r) => r.quantity).length,
-    pct: cost ? (gain / cost) * 100 : null,
+    pct: returnOnCost(value, cost),
   };
 }
 const refKey = (t) => t.ref && t.market + ':' + t.ref;
