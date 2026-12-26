@@ -1,4 +1,4 @@
-import { add, cats, cleanText, fold, now, parseMoney, label, remembered } from './domain.js';
+import { entryTitle, add, cats, cleanText, fold, now, parseMoney, label, remembered } from './domain.js';
 import { classify, merchantName } from './classify.js';
 
 const markers = new Set([
@@ -187,7 +187,7 @@ function cleanName(raw, prefs) {
     ),
   );
   if (key) return label(prefs, key);
-  return x ? x[0].toLocaleUpperCase('tr') + x.slice(1) : '';
+  return x;
 }
 // Birden fazla olası tutarda kullanıcıdan açık bir değer ister.
 export function parseExpense(text, prefs, at = now(), selectedDate = at.date) {
@@ -349,7 +349,7 @@ export function parseExpense(text, prefs, at = now(), selectedDate = at.date) {
     prefs,
   );
   return {
-    title: title || (specified && !hint && !isLoan ? label(prefs, specified) : ''),
+    title: entryTitle(title || (specified && !hint && !isLoan ? label(prefs, specified) : '')),
     category: isLoan ? 'loan' : hint ? 'income' : (specified ?? categoryOf(title, prefs)),
     cents: amounts.length === 1 ? amounts[0] : null,
     date,

@@ -1420,6 +1420,12 @@ html.sheet-open #toast {
   overflow: hidden;
   white-space: nowrap;
 }
+.movement .detail strong {
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+}
 .detail small,
 .identity small,
 .amount-col small {

@@ -44,7 +44,8 @@ function message(code, started) {
   );
 }
 
-// onText(metin, kesin mi); onState('starting'|'listening'|'idle'|'error', mesaj)
+// Yalnızca motorun kesinleştirdiği, kesintisiz bir oturum doğrudan kayıt yapabilir.
+// onText(metin, oturum bitti mi, sonuç kesin mi)
 export function startDictation({ base = '', onText, onState }) {
   resetDictation();
   const R = Engine();
@@ -58,7 +59,7 @@ export function startDictation({ base = '', onText, onState }) {
   const later = (fn, ms) => timers.push(setTimeout(fn, ms));
   let silence;
   const join = (a, b) => [a.trim(), b.trim()].filter(Boolean).join(' ');
-  me.finish = () => {
+  me.finish = (cancelled = false) => {
     if (me.done) return;
     me.done = true;
     timers.forEach(clearTimeout);
@@ -69,7 +70,7 @@ export function startDictation({ base = '', onText, onState }) {
     } catch {
       /* zaten kapalı */
     }
-    onText(join(base, me.heard), true);
+    onText(join(base, me.heard), true, !!me.final && !cancelled && !me.err);
     if (me.err && !me.heard) onState('error', me.err);
     else onState('idle');
   };
@@ -99,12 +100,15 @@ export function startDictation({ base = '', onText, onState }) {
   r.onresult = (e) => {
     if (me.done) return;
     me.heard = transcriptOf(e.results);
+    me.final = e.results.length > 0 && Array.from(e.results).every((r) => r.isFinal === true);
     onText(join(base, me.heard), false);
     clearTimeout(silence);
     silence = setTimeout(() => me.stop(), SILENCE);
   };
   r.onerror = (e) => {
-    if (!me.done && e.error !== 'aborted') me.err = message(e.error, me.started);
+    if (me.done) return;
+    me.final = false;
+    if (e.error !== 'aborted') me.err = message(e.error, me.started);
   };
   r.onend = () => me.finish();
   onState('starting');
@@ -127,7 +131,7 @@ export function stopDictation() {
 export function abortDictation() {
   if (cur) {
     cur.err = '';
-    cur.finish();
+    cur.finish(true);
   }
 }
 export function resetDictation() {

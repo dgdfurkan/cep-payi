@@ -2,7 +2,17 @@ import { $, $$, esc, sheet, toast, haptic } from './ui.js';
 import { icon } from './icons.js';
 import { tile } from './forms.js';
 import { choice, picker, updatePicker } from './controls.js';
-import { cats, label, money, amountInput, parseMoney, short, range, validDate } from './domain.js';
+import {
+  entryTitle,
+  cats,
+  label,
+  money,
+  amountInput,
+  parseMoney,
+  short,
+  range,
+  validDate,
+} from './domain.js';
 import {
   analyze,
   describe,
@@ -224,9 +234,9 @@ export function createOverview({ read, render, edit }) {
     const { state } = read(),
       hidden = excluded.has(e.id);
     return `<tr class="${hidden ? 'ignored' : ''}"><td><button class="tx-name" data-act="report-edit" data-id="${e.id}">${tile(e.category, e.title)}
-   <span><strong>${esc(e.title)}</strong><small>${esc(label(state.prefs, e.category))} · ${short(e.date)} · ${e.time}</small>${e.note ? `<small>${esc(e.note)}</small>` : ''}</span></button></td>
+   <span><strong>${esc(entryTitle(e.title))}</strong><small>${esc(label(state.prefs, e.category))} · ${short(e.date)} · ${e.time}</small>${e.note ? `<small>${esc(e.note)}</small>` : ''}</span></button></td>
    <td><b>${money(e.cents)}</b></td>
-   <td><button class="omit" data-act="omit" aria-pressed="${hidden}" data-id="${e.id}" aria-label="${esc(e.title)} · ${hidden ? 'Özete Ekle' : 'Özet Dışında Bırak'}">${icon(hidden ? 'eyeOff' : 'eye')}</button></td></tr>`;
+   <td><button class="omit" data-act="omit" aria-pressed="${hidden}" data-id="${e.id}" aria-label="${esc(entryTitle(e.title))} · ${hidden ? 'Özete Ekle' : 'Özet Dışında Bırak'}">${icon(hidden ? 'eyeOff' : 'eye')}</button></td></tr>`;
   }
   function table(rows) {
     return `<div class="tx-wrap"><table class="tx-table"><thead><tr><th>İşlem</th><th>Tutar</th><th aria-label="Görünüm"></th></tr></thead><tbody>${order(

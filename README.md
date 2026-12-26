@@ -4,7 +4,7 @@
 
 [Uygulamayı GitHub Pages’te aç](https://dgdfurkan.github.io/cep-payi/) · [Telegram hizmetinin durumu](https://cep-payi.frkngndz60.workers.dev/health)
 
-**“Migros’ta iki yüz kırk beş lira elli kuruş harcadım.”** Bu cümleyi söyle veya yaz. Cep Payı, **Migros · 245,50 TL** başlıklı bir taslak hazırlar ve **Market** kategorisini seçer. Tutarı, açıklamayı, kategoriyi ve zamanı kontrol ettikten sonra kaydet.
+**“Migros’ta iki yüz kırk beş lira elli kuruş harcadım.”** Boş bir harcama formunda mikrofona dokunup bu cümleyi söylediğinde Cep Payı, konuşma tanıma tamamlanınca **Migros · 245,50 TL** kaydını **Market** kategorisine ekler. Yarım kalan bir dikteyi veya elle doldurmaya başladığın formu kontrol edip **Kaydet** düğmesine dokunabilirsin.
 
 Cep Payı, [Gün Payı](https://github.com/dgdfurkan/gun-payi-telegram) ile aynı görsel dili kullanan kişisel bir harcama defteridir. Telefonun ana ekranından veya kendi Telegram botundan kullanabilirsin.
 
@@ -259,7 +259,7 @@ Bir harcama kesinleşince bot, işlemi ve o kayıt için geçerli limitleri öze
 > **Market Limitleri**<br>
 > Aylık · 3.600,00 TL · 3.354,50 TL kaldı
 
-**Değiştir** düğmesine dokunup yeni tutarı yaz. **Kategoriyi Düzenle** ile bir kategori seç veya adını yaz. **Yeni Kategori** ile yeni adı onaylayabilirsin. Düzenleme isteği on dakika geçerlidir. **Vazgeç** ile değişikliği iptal edebilirsin. **Tamamlandı** düğmeleri kapatır. Ödeme ve tahsilat işlemleri için ilgili kartlarda **Ödedim** veya **Tahsil Ettim** kullanılır.
+**Harcama kaydedildi** yazan bildirimde ayrıca onay vermen gerekmez. **Adı Düzenle** veya **Tutarı Düzenle** düğmesine dokunup yeni değeri yaz. **Kategoriyi Düzenle** ile listeden seçim yapabilir, kategori adını yazabilir veya **Yeni Kategori** seçeneğini kullanabilirsin. Düzenleme isteği on dakika geçerlidir. **Vazgeç** seçeneğiyle işlemi iptal edebilirsin. Düzenleme aynı mesajda görünür. **Kaydı Sil** seçeneği ayrıca onay ister. Fatura ve alacak kartlarında **Ödedim** ve **Tahsil Ettim** seçenekleri korunur.
 
 | Yazdığın mesaj | Botun yanıtı |
 | --- | --- |
@@ -282,7 +282,7 @@ Bir harcama kesinleşince bot, işlemi ve o kayıt için geçerli limitleri öze
 | `/ozet`, `/grafik`, `/tablo` | Tüm kategoriler için aylık rapor |
 | `Dün Migros 245,50 TL` | Kaydetmeden önce düzeltebileceğin taslak |
 
-Sesli mesajlar için de önce taslak gelir. Düzeltmek için yeni tutarı yaz veya kategori düğmesine dokun. Son taslak 24 saat geçerlidir. Açık bir tutar bulunamazsa bot açıklama ister. Konuşma tanıma ve kategori tahmini yanılabilir. Kaydetmeden önce bilgileri kontrol et.
+Telegram’a gönderdiğin sesli mesajdan tek bir harcama ve tutar anlaşıldığında bot kaydı doğrudan ekler. Örneğin “migros yemek çiğ köfte 300 TL yemek kategorisi” ifadesi **Migros Yemek Çiğ Köfte · 300,00 TL** olarak **Yemek** kategorisine kaydedilir. Tutar eksikse veya birden çok tutar varsa bot açıklama ister. Telegram’a yazarak eklediğin işlemler ile gelir ve alacak girişleri için taslak gösterilir. Bu taslağı 24 saat içinde onaylayabilirsin.
 
 ## Yerel Kurulum
 
@@ -319,7 +319,8 @@ Kendi Cloudflare hesabında yeni dağıtım yapacaksan önce `npx wrangler login
 
 * Tarayıcıdaki mikrofon, cihazın desteklediği Türkçe konuşma tanıma özelliğini kullanır. Klavyenin dikte özelliği de kullanılabilir. Telegram’daki sesli mesajlar [Workers AI](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/) üzerinden metne çevrilir. Sınır 90 saniye ve 5 MB’tır. Cep Payı ses dosyasını veritabanına yazmaz.
 * Bağlantıdan sonra kayıtlar Cloudflare’daki kişisel veritabanıyla eşitlenir. Bildirim ve rapor içerikleri [Telegram Bot API](https://core.telegram.org/bots/api) üzerinden iletilir. Grafikler sunucuda üretilir. Ayrı bir grafik hizmeti kullanılmaz.
-* Çevrimdışıyken cihazdaki kayıt kuyruğu korunur. Bağlantı geldiğinde uygulama açıksa veya bir sonraki açılışta eşitleme devam eder. Çakışma olursa iki sürüm aynı ekranda gösterilir.
+* Çevrimdışıyken bekleyen değişiklikler cihazda saklanır. Bağlantı geri geldiğinde veya uygulamayı yeniden açtığında eşitleme devam eder. **Ayarlar → Telegram Bağlı → Şimdi Eşitle** ile de kayıtları yenileyebilirsin.
+* Önceki sürümde gelir bildirimi yüzünden bekleyen işlemler aynı kimlikle yeniden gönderilir. Maaşını yeniden girmene gerek yok. Aynı kayıt iki yerde değiştiyse **Kayıtları Karşılaştır** ile iki sürümü inceleyip hangisini koruyacağını seçebilirsin. Bu sırada bağımsız hareketler eşitlenmeye devam eder. Eşitlenmemiş kayıtların varken site verilerini silme.
 * Bir harcama ile bildirim işi aynı veritabanı işlemi içinde kaydedilir. Aynı işlem veya Telegram güncellemesi tekrarlanırsa harcama yeniden yazılmaz. Geçici hatalarda yeniden deneme yapılır. Telegram’ın hız sınırında bildirdiği süre beklenir. Teslimi belirsiz mesajlar Ayarlar’dan elle yeniden gönderilebilir. Bu durumda mesajın ikinci kez gelmesi mümkündür.
 
 ## Doğrulama
@@ -332,6 +333,7 @@ node scripts/smoke.mjs --alarm
 npx playwright-core install webkit chromium
 npm run test:mobile -- webkit
 npm run test:mobile -- chromium
+npm run test:sync
 npm run test:reports
 npm run test:invest
 npm run test:categories

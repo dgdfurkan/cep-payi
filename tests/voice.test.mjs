@@ -111,3 +111,28 @@ test('iOS birikimli sonuçları tekrar yazılmaz', () => {
   );
   assert.equal(transcriptOf([[{ transcript: 'dün' }], [{ transcript: 'taksi' }]]), 'dün taksi');
 });
+
+test('Yalnızca tamamlanmış dikte doğrudan kayıt yapabilir. Kesintiler ve geç sonuçlar kaydetmez', async () => {
+  const { abortDictation } = await import('../web/js/voice.js');
+  for (const reason of ['final', 'interim', 'aborted', 'network']) {
+    const saves = [];
+    startDictation({
+      onState() {},
+      onText: (text, done, final) => {
+        if (done && final) saves.push(text);
+      },
+    });
+    const r = instances.at(-1);
+    r.emitStart();
+    const result = [{ transcript: 'taksi 125 TL' }];
+    result.isFinal = reason !== 'interim';
+    r.onresult({ results: [result] });
+    assert.equal(saves.length, 0);
+    if (reason === 'aborted') abortDictation();
+    if (reason === 'network') r.onerror({ error: 'network' });
+    r.onend();
+    r.onend();
+    r.emitResult('kahve 25 TL');
+    assert.deepEqual(saves, reason === 'final' ? ['taksi 125 TL'] : []);
+  }
+});

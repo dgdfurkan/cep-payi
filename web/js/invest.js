@@ -1,4 +1,4 @@
-import { UID, fold, now, validDate, cleanText } from './domain.js';
+import { RecordError, UID, fold, now, validDate, cleanText } from './domain.js';
 export const markets = {
   bist: 'Borsa İstanbul',
   us: 'ABD Borsaları',
@@ -70,7 +70,7 @@ export const unit = (t) =>
           : 'adet'
         : 'pay';
 const check = (c, msg) => {
-  if (!c) throw Error(msg);
+  if (!c) throw new RecordError(msg);
 };
 const validId = (x) => typeof x === 'string' && /^[a-z0-9]{12,32}$/.test(x);
 export function instrument(m, s) {

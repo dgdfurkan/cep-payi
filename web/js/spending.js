@@ -1,4 +1,17 @@
-import { add, cats, dayName, expense, income, label, loan, money, now, short, sum } from './domain.js';
+import {
+  entryTitle,
+  add,
+  cats,
+  dayName,
+  expense,
+  income,
+  label,
+  loan,
+  money,
+  now,
+  short,
+  sum,
+} from './domain.js';
 import { esc, sheet, $ } from './ui.js';
 import { tile } from './forms.js';
 import { icon } from './icons.js';
@@ -139,7 +152,7 @@ export function spendingPopup({ date, rows, prefs, part, edit, create }) {
   <div class="sp-head"><h3>${part == null ? dayName(date) : windows[part]}</h3><small>${items.length} İşlem</small></div>
   <div class="sp-total">${money(total)}<span>Toplam Harcama</span></div>
   ${total ? track({ total, parts }, total) : ''}
-  <div class="sp-items">${items.map((e) => `<button data-open-entry="${e.id}">${tile(e.category, e.title)}<span>${esc(e.title)}<small>${e.time} · ${esc(label(prefs, e.category))}</small></span><b class="${income(e) ? 'positive' : loan(e) ? 'credit' : ''}">${income(e) ? '+' : ''}${money(e.cents)}</b>${icon('chevR')}</button>`).join('') || '<p>Bu gün için gösterilecek işlem yok.</p>'}</div>
+  <div class="sp-items">${items.map((e) => `<button data-open-entry="${e.id}">${tile(e.category, e.title)}<span>${esc(entryTitle(e.title))}<small>${e.time} · ${esc(label(prefs, e.category))}</small></span><b class="${income(e) ? 'positive' : loan(e) ? 'credit' : ''}">${income(e) ? '+' : ''}${money(e.cents)}</b>${icon('chevR')}</button>`).join('') || '<p>Bu gün için gösterilecek işlem yok.</p>'}</div>
  </div>`,
   });
   $('.sp-items', sh.body).onclick = (e) => {

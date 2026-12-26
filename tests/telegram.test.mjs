@@ -80,11 +80,9 @@ test('Hatalı yazma tamamen geri alınır, geçerli işlem kimliği tekrar kulla
   db.commit(original);
   assert.equal(db.read().entries.length, 1);
 });
-test('Sesli taslakta tutar ve kategori düzeltilebilir. Eski düğme kaydı kesinleştiremez', (t) => {
+test('Yazılı taslakta tutar ve kategori düzeltilebilir. Eski düğme kaydı kesinleştiremez', (t) => {
   const b = book(t);
-  const u = update(1, '');
-  u.message.voice = { duration: 6 };
-  b.receive(u, 'Dün Migros’ta iki yüz kırk beş lira elli kuruş harcadım.');
+  b.receive(update(1, 'Dün Migros’ta iki yüz kırk beş lira elli kuruş harcadım.'));
   const first = b.get('draft').entry;
   assert.equal(first.date, '2027-01-04');
   assert.equal(first.cents, 24550);
@@ -620,11 +618,15 @@ test('Telegram’da sesli ürün tanıma, açık kategori ve tutar düzeltme bir
     const u = update(n++, '');
     u.message.voice = { duration: 4 };
     db.receive(u, phrase);
-    assert.equal(db.get('draft').entry.category, expected, phrase);
+    const entry = db.read().entries[0];
+    assert.equal(entry.category, expected, phrase);
+    db.receive(press(n++, 'tx:amount:' + entry.rev));
     db.receive(update(n++, '240 TL'));
-    assert.equal(db.get('draft').entry.category, expected);
+    assert.equal(db.read().entries[0].category, expected);
+    assert.equal(db.read().entries[0].cents, 24000);
   }
-  assert.equal(db.read().entries.length, 0);
+  assert.equal(db.read().entries.length, 7);
+  assert.equal(db.get('draft'), null);
 });
 
 test('İşlem kartı aynı mesajda tutarı ve kategoriyi değiştirir. Eski düğme işleme dokunmaz', async (t) => {
@@ -635,7 +637,7 @@ test('İşlem kartı aynı mesajda tutarı ve kategoriyi değiştirir. Eski dü�
   const keys = notice.reply_markup.inline_keyboard.flat();
   assert.deepEqual(
     keys.map((x) => x.text),
-    ['Tamamlandı', 'Değiştir', 'Kategoriyi Düzenle'],
+    ['Adı Düzenle', 'Tutarı Düzenle', 'Kategoriyi Düzenle', 'Kaydı Sil'],
   );
   await db.drain(async () => ({ message_id: 151 }));
   db.receive(press(1, keys[1].callback_data));
@@ -659,7 +661,13 @@ test('İşlem kartı aynı mesajda tutarı ve kategoriyi değiştirir. Eski dü�
   assert.equal(item.category, 'yemek');
   assert.equal(db.read().prefs.learned.length, 1);
   db.receive(press(9, 'tx:done:' + item.rev));
-  assert.equal(jobs(db).at(-1).reply_markup.inline_keyboard.length, 0);
+  assert.deepEqual(
+    jobs(db)
+      .at(-1)
+      .reply_markup.inline_keyboard.flat()
+      .map((x) => x.text),
+    keys.map((x) => x.text),
+  );
   db.commit(operation('edit', { ...item, cents: 15500 }));
   assert.ok(jobs(db).every((x) => x.edit === 151));
   db.receive(update(10, 'Migros’ta 95 TL harcadım'));
@@ -675,7 +683,7 @@ test('Taslakta yeni kategori onaylanır. Harcama kaydedilmeden öğrenme gerçek
   assert.equal(Object.keys(db.read().prefs.custom).length, 0);
   db.receive(press(5, 'tx:create:' + id));
   const cat = db.get('draft').entry.category;
-  assert.equal(db.read().prefs.custom[cat][0], 'Aile desteği');
+  assert.equal(db.read().prefs.custom[cat][0], 'Aile Desteği');
   assert.equal(db.read().prefs.learned.length, 0);
   db.receive(press(6, 'ok:' + id));
   assert.equal(db.read().prefs.learned[0].category, cat);
@@ -889,4 +897,85 @@ test('Seans saatinde tek Telegram PDF dosyası oluşturulur ve sonraki işlem g�
   assert.match(sent[0].get('caption'), /240,00 TL/);
   assert.equal(db.get('quote:bist:THYAO').price, 140);
   assert.equal(db.nextEvent(), due + 86400000);
+});
+
+test('Maaş bildirimi dönem gelirini hesaplar. Düzenleme, silme ve tekrarlar tek kaydı etkiler', (t) => {
+  const db = book(t);
+  const salary = operation('add', { ...data, category: 'income', title: 'maaş', cents: 4500000 });
+  db.commit(operation('add', { ...data, category: 'income', title: 'ek iş', cents: 125025 }));
+  db.commit(operation('add', { ...data, category: 'income', title: 'Prim', date: '2027-02-02' }));
+  db.commit(operation('add', data));
+  db.commit(salary);
+  db.commit(salary);
+  assert.equal(jobs(db).length, 4);
+  assert.match(jobs(db).at(-1).text, /Maaş · \+45\.000,00 TL/);
+  assert.match(jobs(db).at(-1).text, /Dönem Geliri · 46\.250,25 TL/);
+  const edit = operation('edit', { ...db.read().entries[0], cents: 4200000 });
+  db.commit(edit);
+  assert.match(jobs(db).at(-1).text, /Dönem Geliri · 43\.250,25 TL/);
+  const del = operation('remove', db.read().entries[0]);
+  db.commit(del);
+  db.commit(del);
+  assert.match(jobs(db).at(-1).text, /Dönem Geliri · 1\.250,25 TL/);
+  assert.equal(
+    db.read().entries.some((x) => x.id === salary.id),
+    false,
+  );
+  assert.equal(db.read().entries.length, 3);
+});
+
+test('Sesli harcama onaysız kaydedilir. Tek karttan adı değişir, tutar ve kategori korunur', async (t) => {
+  const db = book(t);
+  const event = update(1, '');
+  event.message.voice = { duration: 6 };
+  const words = 'migros yemek çiğ köfte 300 TL yemek kategorisi';
+  db.receive(event, words);
+  db.receive(event, words);
+  assert.equal(db.read().entries.length, 1);
+  assert.equal(db.get('draft'), null);
+  const [entry] = db.read().entries;
+  assert.equal(entry.title, 'Migros Yemek Çiğ Köfte');
+  assert.equal(entry.cents, 30000);
+  assert.equal(entry.category, 'yemek');
+  assert.equal(jobs(db).length, 1);
+  const [card] = jobs(db);
+  assert.match(card.text, /Harcama kaydedildi\./);
+  assert.match(card.text, /Migros Yemek Çiğ Köfte · 300,00 TL/);
+  assert.doesNotMatch(JSON.stringify(card), /Tamamlandı|Taslağı|Kaydet/);
+  await db.drain(async () => ({ message_id: 151 }));
+  const key = card.reply_markup.inline_keyboard.flat().find((x) => x.text === 'Adı Düzenle');
+  db.receive(press(2, key.callback_data));
+  db.receive(update(3, 'ı'.repeat(65)));
+  assert.equal(db.read().entries[0].title, entry.title);
+  db.receive(update(4, 'migros öğle yemeği'));
+  db.receive(update(4, 'migros öğle yemeği'));
+  const [edited] = db.read().entries;
+  assert.deepEqual(edited, { ...entry, title: 'Migros Öğle Yemeği', rev: edited.rev });
+  assert.notEqual(edited.rev, entry.rev);
+  db.receive(press(5, key.callback_data));
+  assert.equal(db.get('txEdit'), null);
+  db.receive(press(6, 'tx:name:' + edited.rev));
+  db.receive(update(7, 'vazgeç'));
+  assert.deepEqual(db.read().entries, [edited]);
+  assert.ok(jobs(db).every((x) => x.edit === 151));
+  db.receive(press(8, 'tx:name:' + edited.rev));
+  db.receive({ ...event, update_id: 9 }, 'taksi 140 TL');
+  assert.equal(db.read().entries.length, 2);
+  assert.deepEqual(db.read().entries[1], edited);
+});
+test('Belirsiz, olumsuz ve eksik sesli ifadeler kayıt oluşturmaz', (t) => {
+  const db = book(t);
+  let id = 1;
+  for (const words of [
+    'kahve aldım',
+    'taksi 120 TL market 250 TL',
+    'kahve 100 TL ödemedim',
+    'taksi eksi 15 TL',
+  ]) {
+    const u = update(id++, '');
+    u.message.voice = { duration: 3 };
+    db.receive(u, words);
+    assert.equal(db.read().entries.length, 0, words);
+    assert.equal(db.get('draft'), null);
+  }
 });

@@ -5,7 +5,7 @@ export const onRecord = (fn) => {
   subscribers.add(fn);
   return () => subscribers.delete(fn);
 };
-import { firstLink, reconcile } from './sync.js';
+import { firstLink, reconcile, resumePending, nextPending, showRemote } from './sync.js';
 
 let db, record, redraw, active, timer;
 const tab = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('cep-payi-v1') : null;
@@ -31,11 +31,14 @@ export async function openStore(paint) {
   await change((r) => {
     r.state.bills ??= [];
     r.state.investments ??= [];
+    resumePending(r);
   });
   collectPhotos();
   navigator.storage?.persist?.().catch(() => {});
   if (tab) tab.onmessage = () => change(() => {}, false);
   window.addEventListener('online', refresh);
+  window.addEventListener('pageshow', refresh);
+  window.addEventListener('focus', refresh);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) refresh();
   });
@@ -75,8 +78,12 @@ export async function save(kind, value) {
 export async function saveBatch(actions) {
   const ops = actions.map(([kind, value]) => operation(kind, value));
   await change((r) => {
-    if (r.conflict) throw Error('Önce Ayarlar bölümündeki eşitleme sorununu çöz.');
     for (const op of ops) {
+      if (
+        r.conflict &&
+        (!['add', 'edit', 'remove'].includes(op.kind) || r.queue[0]?.value.id === op.value.id)
+      )
+        throw Error('Bu kayıt için önce “Kayıtları Karşılaştır” bölümünden bir sürüm seç.');
       r.state = apply(r.state, op);
       if (r.everLinked || r.token) r.queue.push(op);
     }
@@ -155,15 +162,24 @@ export async function command(path) {
     });
   else setTimeout(refresh, 1500);
 }
-export async function resolveConflict(keep) {
+export async function resolveConflict(keep, reviewed) {
   await change((r) => {
     if (!r.conflict) return;
-    Object.assign(r, reconcile(r.conflict, r.queue, keep), { conflict: null, error: '' });
+    if (
+      reviewed.op.id !== r.queue[0]?.id ||
+      JSON.stringify(reviewed.remote) !== JSON.stringify(r.conflict)
+    )
+      throw Error('Kayıtlar değişti. Pencereyi kapatıp güncel sürümleri karşılaştır.');
+    Object.assign(r, reconcile(r.conflict, r.queue, keep, r.state), {
+      conflict: null,
+      conflictCode: '',
+      error: '',
+    });
   });
   refresh();
 }
 async function sync() {
-  if (!navigator.onLine || record.conflict) return;
+  if (!navigator.onLine) return;
   if (record.link) {
     const token = record.link.token;
     const check = await request('link/check', {}, token);
@@ -182,14 +198,35 @@ async function sync() {
   if (!record.token) return;
   const token = record.token;
   do {
-    const op = record.queue[0];
-    const res = await request('sync', { op }, token);
+    const op = nextPending(record);
+    let res;
+    try {
+      res = await request('sync', { op }, token);
+    } catch (e) {
+      if (!op || e.status !== 409 || !e.remote) throw e;
+      await change((r) => {
+        if (r.token !== token || !r.queue.some((x) => x.id === op.id)) return;
+        if (!r.conflict) {
+          r.error = e.message;
+          r.conflictCode = e.code || '';
+        }
+        r.conflict ??= e.remote;
+        showRemote(r, e.remote);
+      });
+      // Başka bir kayıt karar bekliyorsa ikinci çakışmayı sırada tut.
+      if (record.queue[0]?.id !== op.id) break;
+      continue;
+    }
     await change((r) => {
       if (r.token !== token) return;
-      if (op && r.queue[0]?.id === op.id) r.queue.shift();
+      if (op) {
+        const index = r.queue.findIndex((x) => x.id === op.id);
+        if (index < 0) return;
+        r.queue.splice(index, 1);
+      }
       r.status = res.status;
-      r.error = '';
-      if (!r.queue.length) r.state = res.state;
+      if (!r.conflict) r.error = '';
+      showRemote(r, res.state);
     });
     if (!record.queue.length && record.token === token && res.needPhotos?.length) {
       for (const id of res.needPhotos) {
@@ -211,7 +248,7 @@ async function sync() {
         }
       }
     }
-  } while (record.queue.length && record.token === token && !record.conflict);
+  } while (record.token === token && nextPending(record));
 }
 export function refresh() {
   clearTimeout(timer);
@@ -222,23 +259,22 @@ export function refresh() {
       await change((r) => {
         if (e.status === 401) r.token = '';
         r.error = e.status ? e.message : 'Sunucuya ulaşılamadı. Kayıtların bu cihazda duruyor.';
-        if (e.remote) r.conflict = e.remote;
       });
     })
     .finally(() => {
       active = null;
-      if (!document.hidden && (record.token || record.link) && !record.conflict)
+      if (!document.hidden && (record.token || record.link))
         timer = setTimeout(
           refresh,
           record.link
             ? 3000
-            : record.error
+            : record.error || record.conflict
               ? 15000
               : record.queue.length
                 ? 300
                 : record.status?.pending
                   ? 5000
-                  : 45000,
+                  : 15000,
         );
     });
   return active;

@@ -3,7 +3,9 @@ import {
   available,
   balance,
   money,
+  select,
   selectBetween,
+  entryTitle,
   range,
   span,
   series,
@@ -26,7 +28,7 @@ export function summary(state, e, heading = '') {
   if (loan(e))
     return [
       heading,
-      '🤝 <b>' + escape(e.title) + ' · ' + money(e.cents) + '</b>',
+      '🤝 <b>' + escape(entryTitle(e.title)) + ' · ' + money(e.cents) + '</b>',
       'Verilen Borç · ' + fmtDate(e.date) + ' · ' + e.time,
       state.entries.some((x) => x.id === e.id)
         ? remaining(e)
@@ -42,16 +44,16 @@ export function summary(state, e, heading = '') {
   if (e.category === 'income')
     return [
       heading,
-      '💰 <b>' + escape(e.title) + ' · +' + money(e.cents) + '</b>',
+      '💰 <b>' + escape(entryTitle(e.title)) + ' · +' + money(e.cents) + '</b>',
       'Gelir · ' + fmtDate(e.date) + ' · ' + e.time,
-      'Bu dönemin geliri · ' + money(sum(select(state, e.date, 'month', 'income'))),
+      'Dönem Geliri · ' + money(sum(select(state, e.date, 'month', 'income'))),
     ]
       .filter(Boolean)
       .join('\n');
   const c = cats(state.prefs)[e.category];
   const lines = [
     heading,
-    c[3] + ' <b>' + escape(e.title) + ' · ' + money(e.cents) + '</b>',
+    c[3] + ' <b>' + escape(entryTitle(e.title)) + ' · ' + money(e.cents) + '</b>',
     escape(c[0]) + ' · ' + fmtDate(e.date) + ' · ' + e.time,
   ].filter(Boolean);
   const amounts = available(state, e.date, e.category);
@@ -72,7 +74,7 @@ export function draftView(state, e) {
           ? '<b>Gelir Taslağı</b>\n\n💰'
           : '<b>Harcama Taslağı</b>\n\n' + cats(state.prefs)[e.category][3]) +
       ' ' +
-      escape(e.title) +
+      escape(entryTitle(e.title)) +
       ' · <b>' +
       money(e.cents) +
       '</b>\n' +
@@ -129,8 +131,9 @@ export function report(state, q) {
   if (q.format !== 'chart') {
     for (let i = 0; i < entries.length; i += 30) {
       const rows = entries.slice(i, i + 30).map((e) => {
-        const name = Array.from(e.title);
-        const col = name.length > 13 ? name.slice(0, 12).join('') + '…' : e.title;
+        const title = entryTitle(e.title);
+        const name = Array.from(title);
+        const col = name.length > 13 ? name.slice(0, 12).join('') + '…' : title;
         return (
           fmtDate(e.date).slice(0, 5) +
           ' ' +

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   initial,
+  entryTitle,
   UID,
   money,
   parseMoney,
@@ -50,7 +51,7 @@ test('Türkçe ekler, satıcı adları, sesle yazılmış sayılar ve kategori e
     ['Kira için on iki bin beş yüz TL ödedim', 'Kira', 1250000, 'ev'],
     ['Taksi 50 kuruş', 'Taksi', 50, 'ulasim'],
     ['İlaç 15 TL', 'İlaç', 1500, 'saglik'],
-    ['Öğle yemeği 400 TL', 'Öğle yemeği', 40000, 'yemek'],
+    ['Öğle yemeği 400 TL', 'Öğle Yemeği', 40000, 'yemek'],
   ])
     assert.deepEqual(parseExpense(text, p, at), { ...at, title, cents, category }, text);
   for (const text of [
@@ -158,4 +159,24 @@ test('Eski bir sürüm yeni değişikliği ezemez', () => {
     { title: ' ' },
   ])
     assert.throws(() => apply(s, operation('edit', { ...e, ...invalid })));
+});
+
+test('İşlem adında Türkçe harfler, marka yazımı ve kesme işareti korunur. Notun yazımı değişmez', () => {
+  for (const [source, expected] of [
+    ['migros yemek çiğ köfte', 'Migros Yemek Çiğ Köfte'],
+    ["BİM'den içecek ve ıslak mendil", "BİM'den İçecek ve Islak Mendil"],
+    ['a101’de çocuk için çorap', 'A101’de Çocuk için Çorap'],
+    ['iPhone kılıfı / şarj kablosu', 'iPhone Kılıfı / Şarj Kablosu'],
+    ['İBB otopark ücreti', 'İBB Otopark Ücreti'],
+  ]) {
+    assert.equal(entryTitle(source), expected);
+    assert.equal(entryTitle(expected), expected);
+  }
+  const voice = parseExpense('migros yemek çiğ köfte 300 TL yemek kategorisi', p, at);
+  assert.deepEqual(voice, { ...at, title: 'Migros Yemek Çiğ Köfte', category: 'yemek', cents: 30000 });
+  const note = 'bu not olduğu gibi kalsın.';
+  const op = operation('add', { ...voice, title: 'iş çıkışı yemek', note });
+  const e = apply(initial(), op).entries[0];
+  assert.equal(e.title, 'İş Çıkışı Yemek');
+  assert.equal(e.note, note);
 });

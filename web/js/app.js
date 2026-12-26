@@ -47,7 +47,7 @@ import {
   removeEntry,
 } from './forms.js';
 import { voiceSupported } from './voice.js';
-import { income, loan, expense, remaining, cashflow } from './domain.js';
+import { entryTitle, income, loan, expense, remaining, cashflow } from './domain.js';
 import { openBillList, openBill, billCount } from './billsview.js';
 import { linkedBill, billText, futureBills } from './bills.js';
 import { monthlyReport, monthlyLink } from './monthly.js';
@@ -156,7 +156,7 @@ function list(entries) {
     .map(
       (e) => `<div class="movement" data-row="${e.id}">
  <button class="task" data-act="edit" data-id="${e.id}">${tile(e.category, e.title)}
- <span class="detail"><strong>${esc(e.title)}</strong><small>${esc(label(model().prefs, e.category))} · ${period === 'day' ? e.time : short(e.date)}${loan(e) ? ' · ' + (remaining(e) ? 'Kalan ' + money(remaining(e)) : 'Tahsil Edildi') : ''}</small>
+ <span class="detail"><strong>${esc(entryTitle(e.title))}</strong><small>${esc(label(model().prefs, e.category))} · ${period === 'day' ? e.time : short(e.date)}${loan(e) ? ' · ' + (remaining(e) ? 'Kalan ' + money(remaining(e)) : 'Tahsil Edildi') : ''}</small>
  ${e.note ? `<small class="memo-line">${esc(e.note)}</small>` : ''}${e.reminder ? `<small class="memo-line">${icon('bell')} ${short(e.reminder.date)} · ${e.reminder.time}</small>` : ''}</span>
  <b class="money ${income(e) ? 'positive' : loan(e) ? 'credit' : ''}">${income(e) ? '+' : ''}${money(e.cents)}</b></button>
  <button class="swipe-delete" data-act="remove" data-id="${e.id}" aria-label="Kaydı Sil">${icon('trash')}Sil</button></div>`,
@@ -210,7 +210,7 @@ function reviewPending() {
     left: 'Kapat',
     full: true,
     body: `<div class="form register"><p>Tüm dönemlerdeki kategorisiz harcamalar. Kategori seçmek veya tutarı değiştirmek için işleme dokun.</p>
- ${rows.map((e) => `<button class="account-item" data-review="${e.id}"><span class="pay-line"><strong>${esc(e.title)}</strong><b>${money(e.cents)}</b></span><small>${short(e.date, true)} · ${e.time}</small></button>`).join('')}</div>`,
+ ${rows.map((e) => `<button class="account-item" data-review="${e.id}"><span class="pay-line"><strong>${esc(entryTitle(e.title))}</strong><b>${money(e.cents)}</b></span><small>${short(e.date, true)} · ${e.time}</small></button>`).join('')}</div>`,
   });
   sh.body.onclick = (e) => {
     const id = e.target.closest('[data-review]')?.dataset.review;
@@ -256,7 +256,7 @@ function book(kind) {
    .map(
      (
        e,
-     ) => `<button class="account-item" data-item="${e.id}"><span class="pay-line"><strong>${esc(e.title)}</strong><b>${money(e.cents)}</b></span>
+     ) => `<button class="account-item" data-item="${e.id}"><span class="pay-line"><strong>${esc(entryTitle(e.title))}</strong><b>${money(e.cents)}</b></span>
  <small>${short(e.date, true)}${isLoan ? ' · ' + (remaining(e) ? 'Kalan ' + money(remaining(e)) : 'Tahsil Edildi') : ''}</small>
  ${e.note ? `<small>${esc(e.note)}</small>` : ''}
  ${e.reminder ? `<small>${icon('bell')} ${short(e.reminder.date, true)} · ${e.reminder.time}</small>` : ''}</button>`,
@@ -340,7 +340,7 @@ function settings() {
  <div class="section-h">Sesli Giriş</div><div class="group">${row({ ic: 'voiceWave', act: 'siri', label: 'Siri Kestirmesi', value: c.paired && c.status?.siri ? 'Kod Etkin' : 'Kurulum' })}</div>
  <div class="section-h">Telegram</div>
  <div class="group">
- ${c.paired ? row({ ic: 'tg', label: 'Telegram Bağlı', act: 'sync', value: 'Eşitle', chev: false }) : c.link ? `<a class="big-btn tg" href="${esc(c.link)}" target="_blank" rel="noopener">${icon('tg')}Telegram’ı Aç</a>` : `<button class="big-btn tg" data-act="link">${icon('tg')}Telegram’a Bağlan</button>`}
+ ${c.paired ? row({ ic: 'tg', label: 'Telegram Bağlı', act: 'sync', value: 'Şimdi Eşitle', chev: false }) : c.link ? `<a class="big-btn tg" href="${esc(c.link)}" target="_blank" rel="noopener">${icon('tg')}Telegram’ı Aç</a>` : `<button class="big-btn tg" data-act="link">${icon('tg')}Telegram’a Bağlan</button>`}
  ${c.link ? row({ ic: 'again', act: 'sync', label: 'Bağlantıyı Kontrol Et' }) : ''}
  ${c.paired ? row({ ic: 'send', act: 'test', label: 'Deneme Mesajı Gönder' }) : ''}
  ${row({ ic: 'bell', act: 'plans', label: 'Bildirim Planları', value: (p.schedules || []).filter((r) => r.enabled).length + ' etkin' })}
@@ -356,7 +356,7 @@ function settings() {
  <div class="section-h">Veriler ve Kurulum</div><div class="group">
  ${row({ ic: 'share', label: 'Kayıtları Dışa Aktar', act: 'export', value: 'JSON' })}
  ${row({ ic: 'mobile', label: 'Ana Ekrana Ekleme', act: 'install' })}
- </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.12.0</div>`;
+ </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.13.0</div>`;
 }
 window.addEventListener('quotes', () => {
   if (tab === 'budget') render();
@@ -368,7 +368,7 @@ function render() {
   }
   const c = connection();
   const notice = c.conflict
-    ? 'Eşitleme için kayıtları kontrol et.'
+    ? 'Bir kaydın iki sürümü var. Karşılaştırmak için dokun.'
     : c.paired && (c.error || !navigator.onLine)
       ? 'Kayıtlar bu cihazda bekliyor.'
       : c.status?.failed?.length
@@ -376,7 +376,7 @@ function render() {
         : '';
   const content =
     bar() +
-    `<div class="page ${tab === 'report' ? 'report-page' : ''}">${notice && tab !== 'settings' ? `<button class="notice" data-act="settings">${notice}</button>` : ''}${{ home, budget, report: overview, settings }[tab]()}</div>`;
+    `<div class="page ${tab === 'report' ? 'report-page' : ''}">${notice && tab !== 'settings' ? `<button class="notice" data-act="${c.conflict ? 'conflict' : 'settings'}">${notice}</button>` : ''}${{ home, budget, report: overview, settings }[tab]()}</div>`;
   if (main.dataset.ready !== '1' || render.previous !== content) {
     main.innerHTML = content;
     render.previous = content;
@@ -533,7 +533,7 @@ function conflict() {
     if (!x) return;
     if (x === 'export') return exportData();
     try {
-      await resolveConflict(x === 'keep');
+      await resolveConflict(x === 'keep', { remote, op });
       sh.close();
     } catch (err) {
       toast(err.message);
@@ -728,9 +728,18 @@ async function action(el) {
       )
         await command('unlink');
       return;
-    case 'sync':
+    case 'sync': {
       await refresh();
+      const c = connection();
+      if (c.conflict) return conflict();
+      if (c.paired)
+        toast(
+          !navigator.onLine
+            ? 'İnternet bağlantısı bekleniyor.'
+            : c.error || (c.pending ? 'Eşitleme sürüyor.' : 'Kayıtlar eşitlendi.'),
+        );
       return;
+    }
     case 'conflict':
       return conflict();
     case 'test':

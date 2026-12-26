@@ -5,8 +5,20 @@ import { abortDictation, startDictation, stopDictation, listening, voiceSupporte
 import { openBill } from './billsview.js';
 import { parseBill } from './billtext.js';
 import { billText } from './bills.js';
+import { spokenExpense, SpokenError } from './spoken.js';
 import { parseExpense, categoryOf, itemDetail } from './parse.js';
-import { amountInput, parseMoney, cats, UID, label, PERIODS, now, money, short } from './domain.js';
+import {
+  entryTitle,
+  amountInput,
+  parseMoney,
+  cats,
+  UID,
+  label,
+  PERIODS,
+  now,
+  money,
+  short,
+} from './domain.js';
 import { model, save, connection } from './store.js';
 import { fold, remaining, SPECIAL, add, loan } from './domain.js';
 import { suggestIcon, SYMBOLS, COLORS } from './symbols.js';
@@ -134,7 +146,7 @@ export function newCategory(done, existing) {
   <div class="color-grid">${COLORS.map((v, i) => `<button type="button" data-swatch="${v}" aria-label="${['Turkuaz', 'Yeşil', 'Mavi', 'Mor', 'Pembe', 'Kırmızı', 'Turuncu', 'Kahverengi', 'Gri'][i]}" style="--dot:${v}">${icon('check')}</button>`).join('')}</div>`,
     (p, el) => {
       const title = $('input', el).value.trim();
-      p.custom[id] = [title.charAt(0).toLocaleUpperCase('tr') + title.slice(1), glyph, color];
+      p.custom[id] = [entryTitle(title), glyph, color];
       return p;
     },
     () => done?.(id),
@@ -173,7 +185,7 @@ export function newCategory(done, existing) {
 export async function removeEntry(entry) {
   if (
     !(await confirmDanger(
-      `${entry.title} · ${money(entry.cents)} kaydını silmek istiyor musun?`,
+      `${entryTitle(entry.title)} · ${money(entry.cents)} kaydını silmek istiyor musun?`,
       'Kaydı Sil',
     ))
   )
@@ -219,7 +231,7 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
  }
  <div class="fields">
  <label class="field amount">${fieldName('wallet', 'Tutar')}<input aria-label="Tutar" inputmode="decimal" enterkeyhint="done" maxlength="16" placeholder="0,00" value="${amountInput(initial.cents)}"><b>TL</b></label>
- <label class="field">${icon('notes', 'entry-label')}<input class="title" maxlength="64" value="${esc(initial.title)}"></label>
+ <label class="field">${icon('notes', 'entry-label')}<input class="title" maxlength="64" value="${esc(entryTitle(initial.title))}"></label>
  <button class="field category-field"></button>
  </div>
  <div class="sources">${['Maaş', 'Ek İş', 'Prim', 'Kira'].map((x) => `<button class="pill-btn" data-source="${x}">${x}</button>`).join('')}</div>
@@ -395,6 +407,10 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
     dirty = true;
   };
   if (field) field.oninput = preview;
+  let allowAuto = false;
+  sh.body.addEventListener('input', () => {
+    allowAuto = false;
+  });
   if (mic)
     mic.onclick = () => {
       if (listening()) {
@@ -403,11 +419,51 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
       }
       document.activeElement?.blur();
       haptic();
+      allowAuto =
+        mode === 'expense' &&
+        !manual &&
+        !fixed &&
+        !dirty &&
+        !field.value &&
+        !price.value &&
+        !name.value &&
+        !expanded('note') &&
+        !expanded('reminder') &&
+        time.value === stamp.time;
+      let warning = '';
       startDictation({
-        onText: (text) => {
-          if (!sh.closed && text) {
-            field.value = text;
-            preview();
+        onText: (text, finished, final) => {
+          if (sh.closed || !text) return;
+          field.value = text;
+          preview();
+          if (
+            !finished ||
+            !final ||
+            !allowAuto ||
+            billDraft ||
+            mode !== 'expense' ||
+            manual ||
+            fixed ||
+            expanded('note') ||
+            expanded('reminder') ||
+            document.hidden
+          )
+            return;
+          allowAuto = false;
+          try {
+            const e = spokenExpense(text, { ...model().prefs, siriAuto: true }, stamp, initial.date);
+            name.value = e.title;
+            price.value = amountInput(e.cents);
+            code = e.category;
+            date.value = e.date;
+            time.value = e.time;
+            if (e.note) find('.memo').value = e.note;
+            paintCategory();
+            updatePicker(date);
+            updatePicker(time);
+            commitEntry();
+          } catch (error) {
+            warning = error instanceof SpokenError ? error.message : 'Bilgileri kontrol edip kaydet.';
           }
         },
         onState: (state, msg) => {
@@ -420,14 +476,14 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
             state === 'error'
               ? msg
               : busy
-                ? 'Dinliyorum…'
-                : field.value
-                  ? 'Bilgileri kontrol edip kaydet.'
-                  : 'Yaz veya mikrofona dokun.';
+                ? allowAuto
+                  ? 'Dinliyorum. Tutarı net olan harcamanı kaydedeceğim.'
+                  : 'Dinliyorum…'
+                : warning ||
+                  (field.value ? 'Bilgileri kontrol edip kaydet.' : 'Yaz veya mikrofona dokun.');
         },
       });
     };
-  if (dictate && mic) mic.click();
   submit.onclick = () => {
     if (billDraft) {
       return openBill({ draft: billDraft, onSaved: () => sh.close() });
@@ -474,6 +530,7 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
     onSave?.(item);
     toast(modes[mode] + (entry ? ' güncellendi.' : ' kaydedildi.'));
   });
+  if (dictate && mic) mic.click();
   if (entry)
     find('.delete-link').onclick = async () => {
       try {

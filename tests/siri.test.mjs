@@ -19,6 +19,7 @@ const parse = (text) => spokenExpense(text, p, at);
 
 test('Siri ürünü ve mağazayı tanır, kullanıcının söylediği kategoriye öncelik verir', () => {
   for (const [text, title, cents, category] of [
+    ['migros yemek çiğ köfte 300 TL yemek kategorisi', 'Migros Yemek Çiğ Köfte', 30000, 'yemek'],
     [
       'Migros’ta iki yüz kırk beş lira elli kuruş harcadım. Kategorisi market.',
       'Migros',
@@ -35,7 +36,7 @@ test('Siri ürünü ve mağazayı tanır, kullanıcının söylediği kategoriye
     ['Kira için 12 bin beş yüz lira ödedim', 'Kira', 1250000, 'ev'],
     ['Eşime 1.500 lira verdim. Kategorisi aile desteği olsun.', 'Eşime', 150000, id],
     ['150 lira harcama yaptım kategori market', 'Market', 15000, 'market'],
-    ['Öğle yemeği için 400 TL ödedim, kategorisi de yemek olsun', 'Öğle yemeği', 40000, 'yemek'],
+    ['Öğle yemeği için 400 TL ödedim, kategorisi de yemek olsun', 'Öğle Yemeği', 40000, 'yemek'],
     ['Kahveye 85 buçuk lira verdim', 'Kahve', 8550, 'kahve'],
     ['Kahve 50 kuruş', 'Kahve', 50, 'kahve'],
     ['Starbucks 120 lira, kategori olarak kahve seç', 'Starbucks', 12000, 'kahve'],
@@ -54,7 +55,7 @@ test('Tanınmayan kategori notta kalır ve otomatik kategori oluşturulmaz', () 
 test('Adet, kişi sayısı ve nottaki sayılar harcama tutarına karışmaz', () => {
   assert.deepEqual(parse('İki kişilik yemek için 450 TL harcadım. Kategorisi yemek. Not: 3. masa'), {
     ...at,
-    title: 'İki kişilik yemek',
+    title: 'İki Kişilik Yemek',
     cents: 45000,
     category: 'yemek',
     note: '3. masa',

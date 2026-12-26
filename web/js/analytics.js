@@ -1,4 +1,4 @@
-import { add, cats, fold, label, range, select, short, sum } from './domain.js';
+import { entryTitle, add, cats, fold, label, range, select, short, sum } from './domain.js';
 
 export const initialFilters = () => ({
   categories: [],
@@ -106,7 +106,7 @@ export function breakdown(report, grouping) {
     if (!groups.has(key))
       groups.set(key, {
         key,
-        title: grouping === 'merchant' ? e.title : label(prefs, e.category),
+        title: grouping === 'merchant' ? entryTitle(e.title) : label(prefs, e.category),
         rows: [],
       });
     groups.get(key).rows.push(e);

@@ -10,7 +10,7 @@ import { pricesFor, sessionSummary } from './market.js';
 import { sessionGroups } from '../web/js/sessions.js';
 import { Ledger, help } from './ledger.js';
 import { buttons } from './reports.js';
-import { UID, cleanText, fold } from '../web/js/domain.js';
+import { UID, cleanText, fold, RecordError } from '../web/js/domain.js';
 import { addSpoken, SpokenError } from './siri.js';
 
 const plain = (message, status = 200) =>
@@ -56,7 +56,7 @@ async function route(req, env) {
   const url = new URL(req.url);
   const path = url.pathname;
   if (path === '/health')
-    return json({ service: 'cep-payi', version: '0.12.0', telegram: ready(env), voice: !!env.AI });
+    return json({ service: 'cep-payi', version: '0.13.0', telegram: ready(env), voice: !!env.AI });
   if (!path.startsWith('/api/') && path !== '/telegram/webhook') return env.ASSETS.fetch(req);
   if (req.method !== 'POST') return json({ error: 'Bu istek desteklenmiyor.' }, 405);
   const quick = path === '/api/quick';
@@ -375,10 +375,21 @@ export class Account extends DurableObject {
           await this.arm();
           try {
             db.commit(body.op);
-          } catch {
+          } catch (error) {
+            // Beklenmedik bir sunucu hatası cihazın kuyruğunu kalıcı olarak kilitlememeli.
+            if (!(error instanceof RecordError))
+              return json(
+                {
+                  code: 'SYNC_RETRY',
+                  error:
+                    'Eşitleme tamamlanamadı. Kayıtların bu cihazda güvende. Otomatik olarak yeniden denenecek.',
+                },
+                503,
+              );
             return json(
               {
-                error: 'Kayıt değişmiş veya veriler geçersiz. Kayıtlarını karşılaştır.',
+                code: 'CHANGE_REJECTED',
+                error: error.message || 'Bu değişikliği kontrol et.',
                 state: db.read(),
               },
               409,

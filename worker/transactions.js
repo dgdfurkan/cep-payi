@@ -10,7 +10,7 @@ import {
   remaining,
   loan,
   now,
-  cleanText,
+  entryTitle,
 } from '../web/js/domain.js';
 import { buttons, summary, escape, draftView } from './reports.js';
 
@@ -18,11 +18,13 @@ export function receiptActions(e) {
   const tag = (a) => 'tx:' + a + ':' + e.rev;
   const rows = [
     [
-      ['Tamamlandı', tag('done')],
-      ['Değiştir', tag('menu')],
+      ['Adı Düzenle', tag('name')],
+      ['Tutarı Düzenle', tag('amount')],
     ],
   ];
-  if (expense(e)) rows.push([['Kategoriyi Düzenle', tag('cats')]]);
+  const other = [['Kaydı Sil', tag('del')]];
+  if (expense(e)) other.unshift(['Kategoriyi Düzenle', tag('cats')]);
+  rows.push(other);
   if (loan(e) && remaining(e) > 0) rows.push([['Tahsil Ettim', tag('paid')]]);
   return buttons(...rows);
 }
@@ -56,7 +58,9 @@ function options(db, state, e, edit, draft = false, error = '') {
   db.enqueue({
     edit,
     text:
-      escape(e.title) + ' · <b>Kategori Seç</b>\n' + (error || 'Bir kategoriye dokun veya adını yaz.'),
+      escape(entryTitle(e.title)) +
+      ' · <b>Kategori Seç</b>\n' +
+      (error || 'Bir kategoriye dokun veya adını yaz.'),
     reply_markup: buttons(...rows),
   });
 }
@@ -102,11 +106,14 @@ export function transactionButton(db, state, cb, active) {
   const show = (note, ...rows) =>
     db.enqueue({ edit, text: summary(state, e) + '\n\n' + note, reply_markup: buttons(...rows) });
   if (a === 'back') return restore(db, state, e, edit, draft);
-  if (a === 'new' || (a === 'amount' && !draft)) {
+  if (a === 'new' || (!draft && ['amount', 'name'].includes(a))) {
     db.put('txEdit', { rev, mode: a, edit, draft, at: Date.now() });
-    return show(a === 'new' ? 'Yeni kategorinin adını yaz.' : 'Yeni tutarı yaz. Örneğin 245,50 TL.', [
-      back,
-    ]);
+    const hint = {
+      new: 'Yeni kategorinin adını yaz.',
+      amount: 'Yeni tutarı yaz. Örneğin 245,50 TL.',
+      name: 'Yeni işlem adını yaz. Tutar ve kategori aynı kalacak.',
+    };
+    return show(hint[a], [back]);
   }
   if (
     a === 'create' &&
@@ -127,13 +134,16 @@ export function transactionButton(db, state, cb, active) {
     return changeCategory(db, db.read(), e, edit, draft, category);
   }
   if (draft) return restore(db, state, e, edit, true);
-  if (a === 'done')
-    return db.enqueue({ edit, text: summary(state, e, 'Tamamlandı.'), reply_markup: buttons() });
+  // Eski iletilerdeki düğme de kayıt oluşturmaz, güncel kartı gösterir.
+  if (a === 'done') return card(db, state, e, edit);
   if (a === 'menu') {
     db.put('txEdit', { rev, mode: 'amount', edit, draft, at: Date.now() });
     return show(
       'Yeni tutarı yazabilir veya bir seçenek belirleyebilirsin.',
-      [['Tutarı Değiştir', tag('amount')]],
+      [
+        ['Adı Düzenle', tag('name')],
+        ['Tutarı Düzenle', tag('amount')],
+      ],
       ...(expense(e) ? [[['Kategoriyi Düzenle', tag('cats')]]] : []),
       [['Kaydı Sil', tag('del')], back],
     );
@@ -174,6 +184,22 @@ export function transactionText(db, state, active, text) {
     });
     return true;
   };
+  if (mode === 'name') {
+    // Düzenleme açıkken gönderilen başka bir işlem, adın yerine geçmesin.
+    if (
+      /(?:₺|(?:^|\s)\d+(?:[.,]\d+)*(?:\s*(?:tl|lira))?$|\b(?:lira|tl|kurus|harcadim|odedim|aldim|yatti)\b)/u.test(
+        fold(text),
+      )
+    ) {
+      restore(db, state, e, edit, draft);
+      return false;
+    }
+    const title = entryTitle(text);
+    if (!title || title.length > 64) return retry('İşlem adı 1 ile 64 karakter arasında olmalı.');
+    if (title === e.title) restore(db, state, e, edit, draft);
+    else db.write(operation('edit', { ...e, title }), edit);
+    return true;
+  }
   if (mode === 'amount') {
     const cents = parseMoney(text);
     if (!cents && !/^[₺\d.,\s]+(?:tl|lira)?$/i.test(text)) {
@@ -211,7 +237,7 @@ export function transactionText(db, state, active, text) {
     return true;
   }
   if (mode === 'new') {
-    const name = cleanText(text).replace(/^./u, (c) => c.toLocaleUpperCase('tr'));
+    const name = entryTitle(text);
     if (name.length > 20) return retry('Kategori adı en fazla 20 karakter olabilir.');
     db.put('txEdit', { ...prompt, name });
     db.enqueue({

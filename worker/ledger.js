@@ -14,8 +14,10 @@ import {
   money,
   remaining,
   loan,
+  expense,
   fold,
 } from '../web/js/domain.js';
+import { spokenExpense, SpokenError } from '../web/js/spoken.js';
 import { detailedRequest } from './report-command.js';
 import { localTime, nextRun, latestDue } from '../web/js/repeat.js';
 import { parseExpense, parseReport } from '../web/js/parse.js';
@@ -176,7 +178,7 @@ export class Ledger {
     return true;
   }
   // Hem cihaz kuyruğunun hem de bot onayının kullandığı tek yazma yolu.
-  write(op, mid = 0) {
+  write(op, mid = 0, directReply = false) {
     if (!this.mark('op:' + op.id)) return;
     const before = this.read(),
       after = apply(before, op);
@@ -214,9 +216,21 @@ export class Ledger {
     const alarm = op.kind === 'remove' ? null : entry.reminder;
     if (JSON.stringify(alarm) !== JSON.stringify(prev?.reminder))
       this.setEvent('item:' + entry.id, alarm ? localTime(alarm.date, alarm.time) : null);
-    if ((op.history === true && op.kind === 'add') || (!mid && after.prefs.receipt === false)) return;
+    if (
+      (op.history === true && op.kind === 'add') ||
+      (!mid && !directReply && after.prefs.receipt === false)
+    )
+      return;
     const heading =
-      op.kind === 'remove' ? 'Kayıt silindi.' : op.kind === 'edit' ? 'Kayıt güncellendi.' : '';
+      op.kind === 'remove'
+        ? 'Kayıt silindi.'
+        : op.kind === 'edit'
+          ? 'Kayıt güncellendi.'
+          : expense(entry)
+            ? 'Harcama kaydedildi.'
+            : loan(entry)
+              ? 'Alacak kaydedildi.'
+              : 'Gelir kaydedildi.';
     const message = {
       text: summary(after, entry, heading),
       receipt: entry.id,
@@ -341,6 +355,17 @@ export class Ledger {
         return;
       }
       const parsed = parseExpense(text, p, stamp);
+      if (m?.voice && expense(parsed) && (parsed.title || !active)) {
+        let entry;
+        try {
+          entry = spokenExpense(text, { ...p, siriAuto: true }, stamp);
+        } catch (error) {
+          if (!(error instanceof SpokenError)) throw error;
+          return reply(escape(error.message));
+        }
+        // Yazılı taslakların onayından bağımsız, tek işlem ve tek yanıt.
+        return this.write(operation('add', entry), 0, true);
+      }
       if (!parsed.cents)
         return reply(
           'Tutarı anlayamadım. Tek bir tutar yazabilir misin?\n\nMigros 245,50 TL\n\nRapor için kategori adını yazabilirsin.',

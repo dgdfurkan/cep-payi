@@ -201,8 +201,48 @@ export const cleanText = (str) =>
     .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+// Dikte ve elle girilen işlem başlıklarında özel yazımları ve kesme işaretinden
+// sonraki ekleri koru. Notlar ile arama ve öğrenme anahtarlarına dokunma.
+const spellings = new Map(
+  [
+    'A101',
+    'BİM',
+    'İSPARK',
+    'İBB',
+    'CarrefourSA',
+    'FİLE',
+    'IKEA',
+    'FLO',
+    'HGS',
+    'İSKİ',
+    'iPhone',
+    'iPad',
+    'iCloud',
+    'YouTube',
+    'ChatGPT',
+    'BiTaksi',
+    'DeFacto',
+    'GetirYemek',
+    'McDonald',
+    'TL',
+  ].map((word) => [fold(word), word]),
+);
+const connectors = new Set(['ve', 'ile', 'veya', 'ya', 'da', 'de', 'için', 'bir', 'ki', 'ama', 'fakat']);
+export function entryTitle(value) {
+  return cleanText(value).replace(/(^|[^\p{L}\p{N}’'])([\p{L}\p{N}]+)/gu, (_, space, word, i) => {
+    const lower = word.toLocaleLowerCase('tr');
+    if (i && connectors.has(lower)) return space + lower;
+    const known = spellings.get(fold(word));
+    if (known) return space + known;
+    if (/\p{Ll}\p{Lu}/u.test(word)) return space + word;
+    return space + word.replace(/^./u, (c) => c.toLocaleUpperCase('tr'));
+  });
+}
+
+// Sadece doğrulama hatalarında kullanıcıdan iki kaydı karşılaştırmasını iste.
+export class RecordError extends Error {}
 function check(ok, message = 'Geçersiz kayıt.') {
-  if (!ok) throw Error(message);
+  if (!ok) throw new RecordError(message);
 }
 export function cleanPrefs(raw, rev) {
   check(
@@ -345,7 +385,7 @@ export function cleanPrefs(raw, rev) {
   return p;
 }
 export function cleanEntry(e, prefs, rev) {
-  const title = cleanText(e.title);
+  const title = entryTitle(e.title);
   check(validId(e.id) && validId(rev));
   check(title && title.length <= 64, 'İş yeri veya açıklama en fazla 64 karakter olabilir.');
   check(validAmount(e.cents), 'Tutarı kontrol et.');

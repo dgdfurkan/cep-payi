@@ -1,6 +1,6 @@
 // Dönemsel ödemeler: faturalar, abonelikler, kira, kart. Uygulama ve Worker aynı hesabı kullanır.
 // Dönemin anahtarı, başladığı ayın ilk günüdür: 28 Aralık - 5 Ocak dönemi '2026-12-01' altında durur.
-import { add, monthAt, short, validDate, cleanText, now, cleanEntry } from './domain.js';
+import { RecordError, add, monthAt, short, validDate, cleanText, now, cleanEntry } from './domain.js';
 import { localTime } from './repeat.js';
 
 const MINUTE = 60000,
@@ -113,7 +113,7 @@ const validId = (id) => typeof id === 'string' && /^[a-z0-9]{24}$/.test(id);
 const validTime = (t) => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
 const validDay = (n) => Number.isInteger(n) && n >= 1 && n <= 31;
 function check(ok, message = 'Geçersiz fatura.') {
-  if (!ok) throw Error(message);
+  if (!ok) throw new RecordError(message);
 }
 const dayList = (v) =>
   [...new Set((Array.isArray(v) ? v : []).filter((n) => Number.isInteger(n) && n >= 1 && n <= 3650))]

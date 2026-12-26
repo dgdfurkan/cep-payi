@@ -196,6 +196,21 @@ try {
   assert.match(notice.text, /Günlük · 1\.000,00 TL · 754,50 TL kaldı/);
   assert.match(notice.text, /Aylık · 3\.600,00 TL · 3\.354,50 TL kaldı/);
   assert.equal(notice.chat_id, '42');
+  const salary = operation('add', { ...op.value, category: 'income', title: 'maaş', cents: 3700000 });
+  const income = (await api('sync', { op: salary })).state.entries[0];
+  assert.equal(income.title, 'Maaş');
+  assert.equal((await api('sync', { op: salary })).state.entries.length, 2);
+  await expectMessage((m) => m.text?.includes('Dönem Geliri · 37.000,00 TL'));
+  const adjusted = (await api('sync', { op: operation('edit', { ...income, cents: 3750000 }) })).state
+    .entries[0];
+  const stale = await api('sync', { op: operation('remove', income) }, 409);
+  assert.equal(stale.code, 'CHANGE_REJECTED');
+  assert.equal(stale.state.entries[0].rev, adjusted.rev);
+  assert.equal((await api('sync', { op: operation('remove', adjusted) })).state.entries.length, 1);
+  await expectMessage((m) => m.text?.includes('Dönem Geliri · 0,00 TL'));
+  console.log(
+    'Maaş bildirimi, yinelenen ekleme, düzenleme, gerçek sürüm çakışması ve silme doğrulandı.',
+  );
   const event = message('Dün Migros 756,25 TL', 4);
   await post(hook, event, secret);
   await post(hook, event, secret);
@@ -301,7 +316,30 @@ try {
   assert.equal(changed.state.entries.length, countBefore + 1);
   const renewed = (await api('siri/issue')).code;
   await siriCall(code, spent, 401);
-  assert.match(await siriCall(renewed, 'Öğle yemeği için 400 lira harcadım kategorisi yemek'), /Yemek/);
+  assert.match(
+    await siriCall(renewed, 'migros yemek çiğ köfte 300 TL yemek kategorisi'),
+    /Migros Yemek Çiğ Köfte/,
+  );
+  const voiceReceipt = await expectMessage((m) =>
+    m.text?.includes('Migros Yemek Çiğ Köfte · 300,00 TL'),
+  );
+  const row = (await api('sync')).state.entries[0];
+  assert.equal(row.category, 'yemek');
+  assert.equal(row.cents, 30000);
+  const controls = voiceReceipt.reply_markup.inline_keyboard.flat();
+  assert.ok(!controls.some((x) => x.text === 'Tamamlandı'));
+  const rename = callback(controls.find((x) => x.text === 'Adı Düzenle').callback_data, 793);
+  await post(hook, rename, secret);
+  await expectMessage((m) => m.text?.includes('Yeni işlem adını yaz.'));
+  const name = message('migros öğle yemeği', 794);
+  await post(hook, name, secret);
+  await post(hook, name, secret);
+  await expectMessage(
+    (m) => m.method === 'editMessageText' && m.text?.includes('Migros Öğle Yemeği · 300,00 TL'),
+  );
+  const renamed = (await api('sync')).state.entries[0];
+  assert.equal(renamed.id, row.id);
+  assert.equal(renamed.title, 'Migros Öğle Yemeği');
   await api('siri/revoke');
   assert.equal((await api('sync')).status.siri, false);
   await siriCall(renewed, spent, 401);
@@ -443,7 +481,7 @@ try {
   const receipt = await expectMessage((m) => m.text?.includes('Sabah Kahvesi'));
   const editTag = receipt.reply_markup.inline_keyboard[0][1].callback_data;
   await post(hook, callback(editTag, 1501), secret);
-  await expectMessage((m) => m.text?.includes('Yeni tutarı yazabilir'));
+  await expectMessage((m) => m.text?.includes('Yeni tutarı yaz.'));
   await post(hook, message('75,50 TL', 1502), secret);
   const newReceipt = await expectMessage((m) => m.text?.includes('Sabah Kahvesi · 75,50 TL'));
   assert.equal(newReceipt.method, 'editMessageText');

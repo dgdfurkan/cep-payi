@@ -124,7 +124,10 @@ const options = {
     'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1',
 };
 import { keyboardCase, linkedPhone } from './ios.mjs';
-const c = await b.newContext(options);
+// İstekleri yalnızca yerel deneme sunucusuna yönlendiren senaryoda servis işçisini ayrı sına.
+const c = await b.newContext(
+  process.argv.includes('--sync') ? { ...options, serviceWorkers: 'block' } : options,
+);
 const p = await c.newPage();
 p.setDefaultTimeout(7000);
 const errors = [];
@@ -181,7 +184,11 @@ const entry = async (text) => {
 try {
   await p.goto('http://127.0.0.1:' + port + base, { waitUntil: 'networkidle' });
   await p.waitForSelector('.empty-hero');
-  if (process.argv.includes('--invest')) {
+  if (process.argv.includes('--sync')) {
+    const { testSync } = await import('./sync-phone.mjs');
+    await testSync({ p, act, tap, wait, fill, shot });
+    assert.deepEqual(errors, []);
+  } else if (process.argv.includes('--invest')) {
     const { testInvest } = await import('./invest-phone.mjs');
     await testInvest({ p, act, wait, fill, shot, tap, choose });
     assert.deepEqual(errors, []);
