@@ -277,6 +277,9 @@ test('Maaş, yan gelir, harcama, borç ve tahsilat ayrı hesaplanır', () => {
     lent: 200000,
     repaid: 75000,
     net: 7650450,
+    borrowed: 0,
+    returned: 0,
+    owed: 0,
     outstanding: 105000,
   });
   assert.equal(cashflow(s, '2027-02-10', 'month').net, 20000);
@@ -978,4 +981,155 @@ test('Belirsiz, olumsuz ve eksik sesli ifadeler kayıt oluşturmaz', (t) => {
     assert.equal(db.read().entries.length, 0, words);
     assert.equal(db.get('draft'), null);
   }
+});
+
+test('Alınan ve verilen borçlar ayrı izlenir. Kısmi ödemeler tarihine göre nakit akışına girer', (t) => {
+  const db = book(t);
+  for (const [phrase, kind] of [
+    ['Ece’ye 700 TL borç verdim', 'loan'],
+    ['Ece’den 1.000 TL borç aldım', 'debt'],
+    ['Borç Ece 500 TL', 'debt'],
+  ]) {
+    const e = parseExpense(phrase, initial().prefs, { date: data.date, time: data.time });
+    assert.equal(e.title, 'Ece');
+    assert.equal(e.category, kind);
+  }
+  db.commit(
+    operation('add', {
+      ...data,
+      title: 'Ece',
+      category: 'debt',
+      cents: 100000,
+      payments: [{ date: '2027-02-10', cents: 20000 }],
+    }),
+  );
+  db.commit(
+    operation('add', {
+      ...data,
+      title: 'Ece',
+      category: 'loan',
+      cents: 70000,
+      payments: [{ date: '2027-01-20', cents: 10000 }],
+    }),
+  );
+  const s = db.read();
+  assert.deepEqual(cashflow(s, data.date, 'month'), {
+    received: 0,
+    spent: 0,
+    lent: 70000,
+    repaid: 10000,
+    borrowed: 100000,
+    returned: 0,
+    net: 40000,
+    owed: 80000,
+    outstanding: 60000,
+  });
+  assert.equal(cashflow(s, '2027-02-12', 'month').net, -20000);
+  assert.equal(select(s, data.date).length, 0);
+  db.receive(update(720, '/borclar'));
+  assert.match(jobs(db).at(-1).text, /Borçlar · 800,00 TL/);
+  db.receive(update(721, '/alacaklar'));
+  assert.match(jobs(db).at(-1).text, /Alacaklar · 600,00 TL/);
+  assert.throws(() => db.commit(operation('edit', { ...s.entries[1], category: 'loan' })));
+});
+test('İstanbul saatinde iki borç uyarısı, güncel bakiye ve tam ödeme sonrası iptal', async (t) => {
+  const db = book(t);
+  const first = { date: '2027-01-07', time: '00:04' },
+    second = { date: '2027-01-08', time: '23:58' };
+  const early = Date.parse('2027-01-06T21:04:00Z');
+  t.mock.method(Date, 'now', () => early - 9000);
+  const value = {
+    ...data,
+    title: 'Ece',
+    category: 'debt',
+    cents: 90000,
+    reminder: second,
+    moreReminders: [first],
+  };
+  assert.throws(() => db.commit(operation('add', { ...value, moreReminders: [second] })));
+  db.commit(operation('add', value));
+  const e = db.read().entries[0];
+  assert.equal(db.nextEvent(), early);
+  db.tick(early - 1);
+  assert.equal(jobs(db).filter((j) => j.event).length, 0);
+  db.tick(early);
+  db.tick(early);
+  assert.equal(jobs(db).filter((j) => j.event).length, 1);
+  assert.equal(db.nextEvent(), Date.parse('2027-01-08T20:58:00Z'));
+  db.commit(operation('edit', { ...e, payments: [{ date: '2027-01-06', cents: 60000 }] }));
+  const sent = [];
+  await db.drain(async (m) => {
+    sent.push(m);
+    return { message_id: 151 };
+  }, early);
+  const alert = sent.find((m) => m.event);
+  assert.match(alert.text, /Kalan Borç · 300,00 TL/);
+  assert.match(alert.text, /07.01.2027 · 00:04/);
+  assert.equal(alert.reply_markup.inline_keyboard[0][0].text, 'Ödedim');
+  db.receive(press(54, alert.reply_markup.inline_keyboard[0][0].callback_data));
+  const confirm = jobs(db).at(-1).reply_markup.inline_keyboard[0][0].callback_data;
+  db.receive(press(55, confirm));
+  db.receive(press(56, confirm));
+  assert.equal(remaining(db.read().entries[0]), 0);
+  assert.equal(db.nextEvent(), null);
+  assert.equal(db.read().entries[0].reminder, undefined);
+  assert.equal(db.read().entries[0].moreReminders, undefined);
+});
+test('Alacakta saat değiştirme ve hatırlatma silme eski zamanları tekrar kurmaz', (t) => {
+  const db = book(t);
+  const r = { date: '2027-02-13', time: '13:23' };
+  db.commit(operation('add', { ...credit, moreReminders: [r] }));
+  const old = db.nextEvent();
+  db.tick(old);
+  db.commit(operation('edit', { ...db.read().entries[0], moreReminders: [{ ...r, time: '11:47' }] }));
+  assert.equal(db.nextEvent(), when(r.date, '11:47'));
+  db.commit(operation('remove', db.read().entries[0]));
+  assert.equal(db.nextEvent(), null);
+  assert.ok(!jobs(db).some((j) => j.event));
+});
+
+test('Tek hatırlatmalı eski kayda erken bir tarih ekleyip kaldırmak asıl hatırlatmayı iptal etmez', (t) => {
+  const db = book(t);
+  db.commit(operation('add', credit));
+  const [e] = db.read().entries;
+  const original = db.nextEvent();
+  db.run('UPDATE events SET id=? WHERE due=?', 'item:' + e.id, original);
+  const first = { date: '2027-01-10', time: '11:35' };
+  db.commit(operation('edit', { ...e, moreReminders: [first] }));
+  assert.equal(db.nextEvent(), when(first.date, first.time));
+  db.commit(
+    operation('edit', { ...db.read().entries[0], reminder: credit.reminder, moreReminders: [] }),
+  );
+  assert.equal(db.nextEvent(), original);
+  db.tick(original);
+  db.tick(original + 1);
+  assert.equal(jobs(db).filter((j) => j.event).length, 1);
+});
+
+test('İlk bağlantı geçmiş hatırlatmaları göndermez. Borç listesinde yalnızca sıradaki saat görünür', (t) => {
+  const db = book(t);
+  t.mock.method(Date, 'now', () => when('2027-01-15', '08:00'));
+  const r = { date: '2027-01-16', time: '08:43' };
+  const s = apply(
+    initial(),
+    operation('add', {
+      ...credit,
+      category: 'debt',
+      moreReminders: [r],
+      payments: [{ date: '2027-01-11', cents: 70000 }],
+    }),
+  );
+  for (const op of firstLink(s).queue) db.commit(op);
+  assert.equal(db.nextEvent(), when(r.date, r.time));
+  const cmd = update(831, '/borclar');
+  cmd.message.date = Date.now() / 1000;
+  db.receive(cmd);
+  assert.match(jobs(db).at(-1).text, /16\.01\.2027 · 08:43/);
+  assert.doesNotMatch(jobs(db).at(-1).text, /12\.01\.2027/);
+  const pdf = scheduledReport(s, { period: 'month', scope: 'all', format: 'pdf' }, now(Date.now()))[0]
+    .pdf;
+  assert.equal(pdf.flow.received, 0);
+  assert.equal(pdf.flow.spent, 0);
+  assert.equal(pdf.flow.net, 130000);
+  assert.equal(pdf.returned[0].cents, 70000);
 });

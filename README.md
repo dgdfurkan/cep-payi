@@ -114,9 +114,20 @@ Arşivi yenilemek için yukarıdaki sürümü bir klasöre açıp `npm run icons
 
 `npm run example:invest` komutu kurgusal verilerle [BIST kapanış raporunu](output/pdf/Cep-Payi-Ornek-BIST-Kapanis.pdf) ve [tüm portföy raporunu](output/pdf/Cep-Payi-Ornek-Portfoy.pdf) üretir.
 
+## Sinpaş YTS Ödeme Takvimi
+
+**Bütçe → Sinpaş YTS** bölümünde finansman tutarını, düzenli aylık taksiti, taksit sayısını ve ilk vadeyi gir. İstersen ilk iki tutarı **Finansman** alanına `finansman / aylık taksit` biçiminde birlikte yapıştır. Tutarların oranı tam sayıysa uygulama bir vade önerir. Öneriyi yalnızca sözleşmendeki taksit sayısıyla örtüşüyorsa seç. Takvimde seçtiğin gün bir ayda yoksa o ayın son günü kullanılır.
+
+* **İlk Beş Ay** bölümünde **Ek Taksit** seçersen girdiğin tutar o ayın normal taksitine eklenir. İkisi aynı güne denk gelse bile ayrı ayrı hatırlatılır ve ödenir. **Farklı Tutar** seçersen o ay yalnızca belirlediğin tutar ve tarih kullanılır. Boş bıraktığın aylarda ve altıncı aydan itibaren düzenli taksit geçerlidir.
+* **İlk Tutarı Boş Aylara Uygula** düğmesi yalnızca boş tutarları doldurur. Her ayın tarihine dokunarak günü değiştirebilirsin. Kaydetmeden önce ilk ayın ödemesini, plan toplamını ve son vadeyi kontrol et.
+* **Telegram Hatırlatmaları** açıkken her vade için seçtiğin İstanbul saatinde bildirim planlanır. Varsayılan olarak bir gün önce de hatırlatılır. Vadenin 1, 3 ve 7 gün öncesini ve sonrasını ayrı ayrı seçebilirsin. **Ödeme Takvimi** ekranında bir sonraki hatırlatmanın tarihi ve saati görünür. Ödenen taksitin uyarıları sona erer.
+* Finansman tutarı tek başına gelir veya harcama oluşturmaz. **Harcamalara Ekle** açıkken yalnızca onayladığın ödeme, ödeme gününde **Ev** kategorisine bir kez eklenir. **Ödenenler** sekmesinden bir ödemeyi geri alırsan bağlı harcama da kaldırılır. Planı silersen önceki harcamaların korunur.
+
+[Sinpaş YTS logosu](https://cdn.sinpasyts.com/assets/images/yts-white-logo.png) kurumun kendi sitesinden alınmıştır. Cep Payı bu planı girdiğin bilgilere göre takip eder. Kurumdaki hesaba bağlanmaz ve ödeme talimatı vermez.
+
 ## Faturalar ve Abonelikler
 
-**Bütçe → Faturalar** bölümünde 32 ödeme türü arasından seçim yapabilir veya **Cümleyle Ekle** düğmesiyle bir taslak hazırlayabilirsin. Örneğin “Elektrik faturası her ayın 28’i ile 5’i arası, 452,30 TL” yaz. Aynı türden birden fazla faturaya farklı adlar verebilirsin.
+**Bütçe → Faturalar** bölümünde 33 ödeme türü arasından seçim yapabilir veya **Cümleyle Ekle** düğmesiyle bir taslak hazırlayabilirsin. Örneğin “Elektrik faturası her ayın 28’i ile 5’i arası, 452,30 TL” yaz. Aynı türden birden fazla faturaya farklı adlar verebilirsin.
 
 <p>
   <img src="docs/ekranlar/fatura.png" alt="Ödeme aralığı ve fatura fotoğrafı" width="30%">
@@ -146,7 +157,7 @@ Telegram için hazırlanan iki örneği kurmaca kayıtlarla yeniden üretmek iç
 
 [Örnek Ayı Aç](https://dgdfurkan.github.io/cep-payi/#ornek-ay) · [Üç Sayfalık Örnek Rapor](output/pdf/Cep-Payi-Ocak-2027.pdf)
 
-Ocak 2027 örneğindeki iki gelir ve 50 harcama yalnızca bellekte oluşturulur. Örnek hiçbir kişisel kaydı değiştirmez ve Telegram bildirimi üretmez. PDF aynı kurmaca verilerden `npm run example` ile oluşturulur. Mobil fatura testleri için `npm run test:bills` komutunu kullanabilirsin.
+Ocak 2027 örneğindeki iki gelir ve 50 harcama yalnızca bellekte oluşturulur. Örnek hiçbir kişisel kaydı değiştirmez ve Telegram bildirimi üretmez. PDF aynı kurmaca verilerden `npm run example` ile oluşturulur. Mobil fatura testleri için `npm run test:bills`, konut planı ile borç ve alacak testleri için `npm run test:housing` komutunu kullanabilirsin.
 
 ## Harcama ve Bütçe
 
@@ -174,14 +185,16 @@ Başlangıç **1 Ocak 2027**, maaş günü **her ayın 5’i**. Tarihler İstanb
 * **Tablo** görünümünde işlemleri tarihe, tutara veya iş yerine göre sırala. Bir işlemi düzenlemek için adına dokun. Göz simgesi o harcamayı bu cihazdaki özetten çıkarır. **Geri Al** ile yeniden ekleyebilirsin.
 * **CSV** düğmesi yalnızca özete eklediğin harcamaları indirir. Filtreler ve hariç tutma tercihleri asıl kayıtları, bütçe hesaplarını veya Telegram raporlarını değiştirmez. Gelirler ve verdiğin borçlar harcama toplamına girmez.
 
-## Gelirler, Alacaklar ve Notlar
+## Gelirler, Borçlar, Alacaklar ve Notlar
 
-Ortadaki artı düğmesinden işlem türünü seç. Her kayda özel bir not ve isteğe bağlı bir Telegram hatırlatması ekleyebilirsin.
+Ortadaki artı düğmesinden işlem türünü seç. Her kayda bir not ve birden fazla Telegram hatırlatması ekleyebilirsin.
 
 * **Harcama** seçeneğini geri ödeme beklemediğin para çıkışları için kullan. Örneğin eşine verdiğin parayı Aile kategorisinde izleyebilirsin. Kategori seçerken **Kategori ekle** seçeneğiyle kendi kategorini oluştur. Zekat, aile ve hediye gibi adlara uygun simgeler önerilir. Simgeyi ve rengi değiştirebilirsin.
 * **Gelir** seçeneğinde maaş, ek iş, prim veya başka bir kaynak yaz. Maaş gününü 1 ile 31 arasında değiştirebilirsin. Seçtiğin gün o ayda yoksa ayın son günü kullanılır. Gelirler harcama limitlerini değiştirmez.
-* **Alacak** seçeneğinde borç verdiğin kişiyi ve tutarı kaydet. **Bütçe** bölümünden **Alacaklar** listesini açıp kayda dokunarak kısmi veya tam tahsilat ekle. Borcun tamamı ödendiğinde bekleyen hatırlatma kaldırılır. Hatırlatma yalnızca hesap sahibine gönderilir.
-* **Dönem Farkı** gelirler ve tahsilatlar toplamından harcamalar ile verilen borçların düşülmesiyle bulunur. Önceki dönem bakiyesini içermez.
+* **Bütçe → Alacaklar** bölümünde borç verdiğin kişiyi ve tutarı kaydet. Para geri geldikçe **Tahsilat Ekle** ile tutarı ve tarihi gir.
+* **Bütçe → Borçlar** bölümünde borç aldığın kişiyi ve tutarı kaydet. Her kısmi veya tam geri ödemeyi **Ödeme Ekle** ile işle. İki listede de kalan tutar ve sıradaki hatırlatma görünür. Hatalı ödemeyi kayıttan kaldırabilirsin.
+* **Hatırlat** seçeneğiyle ilk tarihi ve saati ayarla. **Hatırlatma Ekle** ile toplam 24 farklı tarih ve saat seçebilirsin. Telegram bağlantısı kurulduktan ve kayıtlar eşitlendikten sonra bildirimler İstanbul saatine göre yalnızca hesap sahibine gönderilir. Kısmi ödemede güncel bakiye gösterilir. Borç veya alacak kapandığında bekleyen hatırlatmalar iptal edilir. Telegram’da **Ödedim** veya **Tahsil Ettim** ile kalan tutarın tamamını onaylayabilirsin.
+* **Dönem Farkı** hesabında gelirler, tahsilatlar ve alınan borçlar nakit girişidir. Harcamalar, verilen borçlar ve geri ödemeler nakit çıkışıdır. Borç hareketleri gelir ve harcama toplamlarını ya da harcama limitlerini değiştirmez. Önceki dönem bakiyesi dönem farkına katılmaz.
 
 ## Bildirim Planları
 
@@ -204,7 +217,7 @@ Telegram’a bağlandıktan ve planı eşitledikten sonra uygulama kapalıyken d
 
 ## Otomatik Kategori ve İşlem Simgeleri
 
-Uygulama, Telegram ve Siri aynı Türkçe eşleştirme kurallarını kullanır. Önce açıkça belirttiğin kategori, sonra aynı açıklama için kaydettiğin son tercih, ardından ürün veya hizmet ve mağaza adı dikkate alınır. **Ayarlar → Öğrenilen Kategoriler** ekranında son 500 tercihi görebilirsin. **Unut** ile bir tercihi kaldırdığında eski harcamaların değişmez. Kategorisiz, gelir, alacak ve bağlı fatura ödemeleri için tercih oluşturulmaz. İşlem simgeleri ayrıntıyı gösterir. Tutarlar bütçede ve raporlarda ana kategoriye bir kez eklenir.
+Uygulama, Telegram ve Siri aynı Türkçe eşleştirme kurallarını kullanır. Önce açıkça belirttiğin kategori, sonra aynı açıklama için kaydettiğin son tercih, ardından ürün veya hizmet ve mağaza adı dikkate alınır. **Ayarlar → Öğrenilen Kategoriler** ekranında son 500 tercihi görebilirsin. **Unut** ile bir tercihi kaldırdığında eski harcamaların değişmez. Kategorisiz, gelir, borç, alacak ve bağlı fatura ödemeleri için tercih oluşturulmaz. İşlem simgeleri ayrıntıyı gösterir. Tutarlar bütçede ve raporlarda ana kategoriye bir kez eklenir.
 
 | Örnek | Kategori | Simge |
 | --- | --- | --- |
@@ -259,13 +272,14 @@ Bir harcama kesinleşince bot, işlemi ve o kayıt için geçerli limitleri öze
 > **Market Limitleri**<br>
 > Aylık · 3.600,00 TL · 3.354,50 TL kaldı
 
-**Harcama kaydedildi** yazan bildirimde ayrıca onay vermen gerekmez. **Adı Düzenle** veya **Tutarı Düzenle** düğmesine dokunup yeni değeri yaz. **Kategoriyi Düzenle** ile listeden seçim yapabilir, kategori adını yazabilir veya **Yeni Kategori** seçeneğini kullanabilirsin. Düzenleme isteği on dakika geçerlidir. **Vazgeç** seçeneğiyle işlemi iptal edebilirsin. Düzenleme aynı mesajda görünür. **Kaydı Sil** seçeneği ayrıca onay ister. Fatura ve alacak kartlarında **Ödedim** ve **Tahsil Ettim** seçenekleri korunur.
+**Harcama kaydedildi** yazan bildirimde ayrıca onay vermen gerekmez. **Adı Düzenle** veya **Tutarı Düzenle** düğmesine dokunup yeni değeri yaz. **Kategoriyi Düzenle** ile listeden seçim yapabilir, kategori adını yazabilir veya **Yeni Kategori** seçeneğini kullanabilirsin. Düzenleme isteği on dakika geçerlidir. **Vazgeç** seçeneğiyle işlemi iptal edebilirsin. Düzenleme aynı mesajda görünür. **Kaydı Sil** seçeneği ayrıca onay ister. Fatura, borç ve alacak kartlarında **Ödedim** ve **Tahsil Ettim** seçenekleri korunur.
 
 | Yazdığın mesaj | Botun yanıtı |
 | --- | --- |
 | `/limit hafta`, `/limit ay`, `/limit maas` | Dönemin harcaması, limiti ve kalanı |
 | `/portfoy` | Tüm açık pozisyonların PDF raporu. Tek piyasa için örneğin `/portfoy bist` |
-| `/alacaklar` | Açık alacaklar ve toplamları |
+| `/alacaklar` | Açık alacaklar, kalan tutarlar ve sıradaki hatırlatmalar |
+| `/borclar` | Açık borçlar, kalan tutarlar ve sıradaki hatırlatmalar |
 | `/rapor` | Ayrıntılı PDF için dönem seçimi |
 | `/rapor hafta`, `/rapor geçen hafta` | Hafta başından bu yana veya geçen haftanın tamamı |
 | `/rapor ay`, `/rapor geçen ay`, `/rapor maaş` | Takvim ayı, tamamlanan ay veya son maaş gününden itibaren |
@@ -274,6 +288,7 @@ Bir harcama kesinleşince bot, işlemi ve o kayıt için geçerli limitleri öze
 | `/gelirler` | Aylık gelir raporu |
 | `Gelir ek iş 3.000 TL` | Gelir taslağı |
 | `Alacak Deniz 2.000 TL` | Alacak taslağı |
+| `Borç Selin 900 TL` | Borç taslağı |
 | `Market` | Seçili rapor biçiminde bu ayın market harcamaları |
 | `Market bu hafta tablo` | Haftanın market alışverişleri ve toplamı |
 | `Bu ay yemek grafiği` | Günlere göre yemek harcamalarını gösteren PNG görseli |
@@ -282,7 +297,7 @@ Bir harcama kesinleşince bot, işlemi ve o kayıt için geçerli limitleri öze
 | `/ozet`, `/grafik`, `/tablo` | Tüm kategoriler için aylık rapor |
 | `Dün Migros 245,50 TL` | Kaydetmeden önce düzeltebileceğin taslak |
 
-Telegram’a gönderdiğin sesli mesajdan tek bir harcama ve tutar anlaşıldığında bot kaydı doğrudan ekler. Örneğin “migros yemek çiğ köfte 300 TL yemek kategorisi” ifadesi **Migros Yemek Çiğ Köfte · 300,00 TL** olarak **Yemek** kategorisine kaydedilir. Tutar eksikse veya birden çok tutar varsa bot açıklama ister. Telegram’a yazarak eklediğin işlemler ile gelir ve alacak girişleri için taslak gösterilir. Bu taslağı 24 saat içinde onaylayabilirsin.
+Telegram’a gönderdiğin sesli mesajdan tek bir harcama ve tutar anlaşıldığında bot kaydı doğrudan ekler. Örneğin “migros yemek çiğ köfte 300 TL yemek kategorisi” ifadesi **Migros Yemek Çiğ Köfte · 300,00 TL** olarak **Yemek** kategorisine kaydedilir. Tutar eksikse veya birden çok tutar varsa bot açıklama ister. Telegram’a yazarak eklediğin işlemler ile gelir, borç ve alacak girişleri için taslak gösterilir. Bu taslağı 24 saat içinde onaylayabilirsin.
 
 ## Yerel Kurulum
 

@@ -2,8 +2,8 @@ import { range, span, money, short, add, balance, SPECIAL, PERIODS } from './dom
 import { itemDetail } from './parse.js';
 import { statement } from './statement.js';
 import { picker, fieldName } from './controls.js';
-import { BILL_TYPES, periodName } from './bills.js';
-import { icon } from './icons.js';
+import { BILL_TYPES, periodName, installmentTitle } from './bills.js';
+import { icon, sinpasLogo } from './icons.js';
 import { esc, sheet, haptic } from './ui.js';
 import { scenario } from './scenario.js';
 
@@ -14,8 +14,8 @@ const pct = (n, total) =>
     minimumFractionDigits: 1,
   });
 const symbol = (name, color) => `<i class="mr-icon" style="--ink:${color}">${icon(name)}</i>`;
-const item = (glyph, color, name, hint, amount) =>
-  `<div class="mr-item">${symbol(glyph, color)}<div><b>${esc(name)}</b><small>${esc(hint)}</small></div><strong>${esc(amount)}</strong></div>`;
+const item = (glyph, color, name, hint, amount, type) =>
+  `<div class="mr-item">${type === 'sinpas' ? sinpasLogo('sm') : symbol(glyph, color)}<div><b>${esc(name)}</b><small>${esc(hint)}</small></div><strong>${esc(amount)}</strong></div>`;
 
 export function monthlyData(state, day) {
   return { ...statement(state, range(state.prefs, day, 'month'), 'month'), day };
@@ -58,13 +58,14 @@ export const billRows = (r) =>
       return item(
         type.glyph,
         type.color,
-        p.b.title,
+        installmentTitle(p.b, p.key),
         short(p.paidOn) +
           ' · ' +
           periodName(p.key) +
           ' dönemi' +
           (!p.tracked ? ' · Toplama Katılmadı' : ''),
         p.cents ? money(p.cents) : 'Tutar yok',
+        p.b.type,
       );
     })
     .join('');
@@ -87,7 +88,8 @@ function content(r, demo, period, selectors) {
  ${selectors}
  ${period === 'custom' ? '' : `<div class="mr-month">${!demo ? '<button data-shift="-1" aria-label="Önceki Dönem">' + icon('chevL') + '</button>' : ''}<strong>${title}</strong>${!demo ? '<button data-shift="1" aria-label="Sonraki Dönem">' + icon('chevR') + '</button>' : ''}</div>`}
  <section class="mr-hero"><div>Toplam Harcama</div><strong>${money(f.spent)}</strong><div class="mr-flow"><div>Toplam Gelir<b>${money(f.received)}</b></div><div>Dönem Farkı<b>${money(f.net)}</b></div></div>
- ${f.lent || f.repaid ? `<p>Verilen borç ${money(f.lent)} · Tahsilat ${money(f.repaid)}</p>` : ''}
+ ${f.borrowed || f.returned ? `<p>Alınan Borç · ${money(f.borrowed)} · Geri Ödeme · ${money(f.returned)}</p>` : ''}
+ ${f.lent || f.repaid ? `<p>Verilen Borç · ${money(f.lent)} · Tahsilat · ${money(f.repaid)}</p>` : ''}
  ${limit ? `<div class="mr-meter"><i style="width:${Math.min(100, (100 * f.spent) / limit)}%"></i></div><div class="mr-cap">${PERIODS[r.unit]} Limit · ${money(limit)}<br>${balance(limit - f.spent)}</div>` : ''}</section>
  ${
    !top

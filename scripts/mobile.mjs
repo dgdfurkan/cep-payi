@@ -184,7 +184,11 @@ const entry = async (text) => {
 try {
   await p.goto('http://127.0.0.1:' + port + base, { waitUntil: 'networkidle' });
   await p.waitForSelector('.empty-hero');
-  if (process.argv.includes('--sync')) {
+  if (process.argv.includes('--housing')) {
+    const { testHousing } = await import('./housing-phone.mjs');
+    await testHousing({ p, act, tap, wait, fill, shot });
+    assert.deepEqual(errors, []);
+  } else if (process.argv.includes('--sync')) {
     const { testSync } = await import('./sync-phone.mjs');
     await testSync({ p, act, tap, wait, fill, shot });
     assert.deepEqual(errors, []);

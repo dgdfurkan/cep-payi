@@ -44,10 +44,16 @@ export const cats = (p) => ({ ...CATEGORIES, ...p.custom });
 export const income = (entry) => entry.category === 'income';
 export const SPECIAL = {
   income: ['Gelir', 'income', '#118257', '💰'],
+  debt: ['Borç', 'debt', '#c46b2c', ''],
   loan: ['Alacak', 'loan', '#6852c2', '🤝'],
 };
 export const loan = (e) => e.category === 'loan';
-export const expense = (e) => !loan(e) && !income(e);
+export const debt = (e) => e.category === 'debt';
+export const personal = (e) => loan(e) || debt(e);
+export const expense = (e) => !personal(e) && !income(e);
+export const remindersOf = (e) => (e?.reminder ? [e.reminder, ...(e.moreReminders || [])] : []);
+export const nextReminder = (e, at = now()) =>
+  remindersOf(e).find((r) => r.date > at.date || (r.date === at.date && r.time >= at.time));
 export const remaining = (e) => e.cents - sum(e.payments || []);
 export const label = (p, k) => (k === 'all' ? 'Genel' : SPECIAL[k]?.[0] || cats(p)[k]?.[0] || 'Diğer');
 export const fold = (s) =>
@@ -173,16 +179,22 @@ export function flowBetween(state, { from, to }, all = selectBetween(state, { fr
   const received = sum(all.filter(income)),
     spent = sum(all.filter(expense)),
     lent = sum(all.filter(loan));
-  const loans = state.entries.filter(loan);
-  const repaid = sum(
-    loans.flatMap((e) => e.payments || []).filter((e) => e.date >= from && e.date <= to),
-  );
+  const loans = state.entries.filter(loan),
+    debts = state.entries.filter(debt);
+  const payments = (items) =>
+    sum(items.flatMap((e) => e.payments || []).filter((e) => e.date >= from && e.date <= to));
+  const repaid = payments(loans),
+    returned = payments(debts),
+    borrowed = sum(all.filter(debt));
   return {
     received,
     spent,
     lent,
     repaid,
-    net: received - spent - lent + repaid,
+    borrowed,
+    returned,
+    owed: debts.reduce((n, e) => n + remaining(e), 0),
+    net: received - spent - lent + repaid + borrowed - returned,
     outstanding: loans.reduce((n, e) => n + remaining(e), 0),
   };
 }
@@ -215,6 +227,7 @@ const spellings = new Map(
     'FLO',
     'HGS',
     'İSKİ',
+    'YTS',
     'iPhone',
     'iPad',
     'iCloud',
@@ -391,7 +404,8 @@ export function cleanEntry(e, prefs, rev) {
   check(validAmount(e.cents), 'Tutarı kontrol et.');
   check(validDate(e.date) && /^([01]\d|2[0-3]):[0-5]\d$/.test(e.time), 'Tarih ve saati kontrol et.');
   check(
-    typeof e.category === 'string' && (loan(e) || income(e) || Object.hasOwn(cats(prefs), e.category)),
+    typeof e.category === 'string' &&
+      (personal(e) || income(e) || Object.hasOwn(cats(prefs), e.category)),
     'Bir kategori seç.',
   );
   const item = {
@@ -406,23 +420,35 @@ export function cleanEntry(e, prefs, rev) {
   const note = cleanText(e.note);
   check(note.length <= 240, 'Notunu 240 karakterle sınırla.');
   if (note) item.note = note;
-  if (loan(e)) {
+  if (personal(e)) {
     const payments = e.payments || [];
     check(Array.isArray(payments) && payments.length <= 500);
     item.payments = payments.map(({ date, cents }) => {
-      check(validDate(date) && date >= e.date, 'Tahsilat tarihi borç verdiğin günden önce olamaz.');
-      check(validAmount(cents), 'Tahsilat tutarını kontrol et.');
+      check(validDate(date) && date >= e.date, 'Ödeme tarihi borcun başlangıcından önce olamaz.');
+      check(validAmount(cents), 'Ödeme tutarını kontrol et.');
       return { date, cents };
     });
-    check(remaining(item) >= 0, 'Tahsilat toplamı verdiğin borcu aşamaz.');
+    check(remaining(item) >= 0, 'Ödemelerin toplamı borç tutarını aşamaz.');
   }
-  if (e.reminder && (!loan(e) || remaining(item) > 0)) {
-    const { date, time } = e.reminder;
-    check(
-      validDate(date) && date >= e.date && /^([01]\d|2[0-3]):[0-5]\d$/.test(time),
-      'Hatırlatma tarihini ve saatini kontrol et.',
-    );
-    item.reminder = { date, time };
+  if (e.reminder && (!personal(e) || remaining(item) > 0)) {
+    check(e.moreReminders == null || Array.isArray(e.moreReminders));
+    const alarms = remindersOf(e);
+    check(alarms.length <= 24, 'Bir kayıt için en fazla 24 hatırlatma ekleyebilirsin.');
+    const times = new Map();
+    for (const a of alarms) {
+      check(
+        validDate(a?.date) &&
+          a.date >= e.date &&
+          typeof a.time === 'string' &&
+          /^([01]\d|2[0-3]):[0-5]\d$/.test(a.time),
+        'Hatırlatma tarihini ve saatini kontrol et.',
+      );
+      times.set(a.date + 'T' + a.time, { date: a.date, time: a.time });
+    }
+    check(times.size === alarms.length, 'Aynı tarih ve saat için tek hatırlatma yeterli.');
+    const ordered = [...times.keys()].sort().map((key) => times.get(key));
+    item.reminder = ordered[0];
+    if (ordered.length > 1) item.moreReminders = ordered.slice(1);
   }
   return item;
 }
@@ -456,7 +482,10 @@ export function apply(state, op) {
   else check(prev && prev.rev === op.base, conflict);
   if (prev) check(!linkedBill(state.bills, prev.id), 'Bu ödemeyi Faturalar bölümünden düzenle.');
   if (op.kind === 'edit' && prev.payments?.length)
-    check(loan(op.value), 'Tahsilatları olan bir alacağı başka bir işlem türüne çeviremezsin.');
+    check(
+      prev.category === op.value.category,
+      'Ödemesi olan bir borcun veya alacağın işlem türünü değiştiremezsin.',
+    );
   const entries = state.entries.filter((e) => e.id !== op.value.id);
   if (op.kind !== 'remove') entries.unshift(cleanEntry(op.value, state.prefs, op.id));
   const e = entries[0];

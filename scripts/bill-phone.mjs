@@ -17,7 +17,7 @@ export async function testBills({ p, act, shot, tap, wait, fill }) {
   await act('tab', 'budget');
   await act('bills');
   await shot('turler');
-  assert.equal(await p.locator('[data-b=new]').count(), 32);
+  assert.equal(await p.locator('[data-b=new]').count(), 33);
   await top('[data-type=elektrik]');
   await shot('fatura');
   await top('[data-day="28"]');

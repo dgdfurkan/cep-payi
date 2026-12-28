@@ -1,5 +1,5 @@
 import { $, $$, sheet, toast, esc, confirmDanger, haptic } from './ui.js';
-import { icon } from './icons.js';
+import { icon, sinpasLogo } from './icons.js';
 import { picker, updatePicker, fieldName } from './controls.js';
 import { abortDictation, startDictation, stopDictation, listening, voiceSupported } from './voice.js';
 import { openBill } from './billsview.js';
@@ -20,11 +20,12 @@ import {
   short,
 } from './domain.js';
 import { model, save, connection } from './store.js';
-import { fold, remaining, SPECIAL, add, loan } from './domain.js';
+import { remindersOf, fold, remaining, SPECIAL, add } from './domain.js';
 import { suggestIcon, SYMBOLS, COLORS } from './symbols.js';
 import { localTime } from './repeat.js';
 
 export function tile(code, title) {
+  if (code === 'ev' && title && /^sinpas yts\b/.test(fold(title))) return sinpasLogo('sm');
   const [, glyph, color] = SPECIAL[code] || cats(model().prefs)[code] || ['Genel', 'card', '#008568'];
   const symbol = itemDetail(title, code)?.glyph || glyph;
   return `<span class="tile" data-glyph="${symbol}" style="--c:${color}">${icon(symbol)}</span>`;
@@ -213,14 +214,18 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
   const payments = structuredClone(initial.payments || []);
   const voice = voiceSupported();
   const remind = initial.reminder || { date: add(stamp.date, 1), time: '10:00' };
-  const modes = { expense: 'Harcama', income: 'Gelir', loan: 'Alacak' };
+  const modes = { expense: 'Harcama', income: 'Gelir', loan: 'Alacak', debt: 'Borç' };
+  const personalMode = () => mode === 'loan' || mode === 'debt';
+  const reminderRow = (r) =>
+    `<div class="temporal alarm-row"><label>${icon('cal')}${picker(r.date)}</label><label>${icon('clock')}${picker(r.time, 'time')}</label><button data-drop-alarm aria-label="Hatırlatmayı Kaldır">${icon('x')}</button></div>`;
+  const initialAlarms = remindersOf(initial);
   const sh = sheet({
     title: entry ? 'Kaydı Düzenle' : 'İşlem Ekle',
     full: false,
     left: 'Vazgeç',
     onClose: abortDictation,
     body: `<div class="form editor">
- <div class="seg type-seg" style="--n:3">${Object.entries(modes)
+ <div class="seg type-seg" style="--n:4">${Object.entries(modes)
    .map(([key, t]) => `<button data-kind="${key}" ${entry ? 'disabled' : ''}>${t}</button>`)
    .join('')}</div>
  ${
@@ -241,8 +246,9 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
  <div class="entry-options"><button data-expand="note" aria-expanded="${!!entry?.note}">${icon('notes')}Not</button>
  <button data-expand="reminder" aria-expanded="${!!entry?.reminder}">${icon('bell')}Hatırlat</button></div>
  <textarea class="single memo" aria-label="Not" rows="2" maxlength="240" placeholder="Hatırlamak istediğin ayrıntıları yaz.">${esc(entry?.note || '')}</textarea>
- <div class="reminder"><div class="temporal"><label>${icon('cal')}${picker(remind.date)}</label><label>${icon('clock')}${picker(remind.time, 'time')}</label></div>
- <p>${connection().paired ? 'Telegram’da yalnızca sana hatırlatılır.' : 'Bildirim alabilmek için Ayarlar’dan Telegram’a bağlan.'}</p></div>
+ <div class="reminder"><div class="alarm-list">${(initialAlarms.length ? initialAlarms : [remind]).map(reminderRow).join('')}</div>
+ <button class="pill-btn" data-more-alarm>${icon('plus')} Hatırlatma Ekle</button>
+ <p>${connection().paired ? 'Hatırlatmalar İstanbul saatine göre Telegram’a gelir. Eşitleme tamamlandığında uygulamayı kapatabilirsin.' : 'Hatırlatmaların Telegram’a gelmesi için Ayarlar bölümünden bağlantı kur.'}</p></div>
  <button class="big-btn commit">${icon('check')}Kaydet</button>
  ${entry ? '<button class="delete-link">Kaydı Sil</button>' : ''}</div>`,
   });
@@ -256,14 +262,39 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
     time = find('.when [data-picker=time]'),
     submit = find('.commit');
   const expanded = (k) => find('[data-expand=' + k + ']').getAttribute('aria-expanded') === 'true';
+  function alarms() {
+    return $$('.alarm-row', sh.body).map((row) => ({
+      date: $('[data-picker=date]', row).value,
+      time: $('[data-picker=time]', row).value,
+    }));
+  }
+  find('[data-more-alarm]').onclick = () => {
+    const list = alarms();
+    if (list.length >= 24) return toast('En fazla 24 hatırlatma ekleyebilirsin.');
+    const last = list.at(-1);
+    const next = last.date < stamp.date ? remind : { ...last, date: add(last.date, 1) };
+    find('.alarm-list').insertAdjacentHTML('beforeend', reminderRow(next));
+    find('[data-more-alarm]').scrollIntoView({ block: 'nearest' });
+  };
+  find('.alarm-list').onclick = (e) => {
+    const row = e.target.closest('[data-drop-alarm]')?.closest('.alarm-row');
+    if (!row) return;
+    row.remove();
+    if (!alarms().length) {
+      find('.alarm-list').innerHTML = reminderRow(remind);
+      find('[data-expand=reminder]').setAttribute('aria-expanded', 'false');
+      find('.reminder').hidden = true;
+    }
+  };
   const left = () => remaining({ cents: parseMoney(price.value) || 0, payments });
   function collections() {
     const box = find('.collections');
-    box.hidden = mode !== 'loan';
+    const owing = mode === 'debt';
+    box.hidden = !personalMode();
     if (box.hidden) return;
-    box.innerHTML = `<p>Verdiğin borç harcama limitinden düşmez.</p>
-  ${payments.map((p, i) => `<div class="pay-line"><span>${short(p.date, true)} · ${money(p.cents)}</span><button aria-label="Tahsilatı Kaldır" data-undo="${i}">${icon('x')}</button></div>`).join('')}
-  <div class="pay-line"><strong>${left() === 0 && payments.length ? 'Tahsil Edildi' : left() < 0 ? 'Tutarı kontrol et' : 'Kalan · ' + money(left())}</strong><button class="pill-btn" type="button" data-payment ${left() <= 0 ? 'disabled' : ''}>Tahsilat Ekle</button></div>`;
+    box.innerHTML = `<p>${owing ? 'Aldığın borç gelir sayılmaz. Geri ödemeler nakit akışına yansır.' : 'Verdiğin borç harcama limitinden düşmez.'}</p>
+  ${payments.map((p, i) => `<div class="pay-line"><span>${short(p.date, true)} · ${money(p.cents)}</span><button aria-label="${owing ? 'Ödemeyi Kaldır' : 'Tahsilatı Kaldır'}" data-undo="${i}">${icon('x')}</button></div>`).join('')}
+  <div class="pay-line"><strong>${left() === 0 && payments.length ? (owing ? 'Ödendi' : 'Tahsil Edildi') : left() < 0 ? 'Tutarı kontrol et' : 'Kalan · ' + money(left())}</strong><button class="pill-btn" type="button" data-payment ${left() <= 0 ? 'disabled' : ''}>${owing ? 'Ödeme Ekle' : 'Tahsilat Ekle'}</button></div>`;
     if (!left() && payments.length)
       find('[data-expand=reminder]').setAttribute('aria-expanded', 'false');
     find('.reminder').hidden = !expanded('reminder');
@@ -282,12 +313,14 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
       field.placeholder = {
         expense: 'Migros’ta 245 lira harcadım.',
         income: 'Ek işten 3.000 lira geldi.',
+        debt: 'Deniz’den 2.000 lira borç aldım.',
         loan: 'Deniz’e 2.000 lira borç verdim.',
       }[mode];
     name.placeholder = {
       expense: 'İş yeri veya açıklama',
       income: 'Gelir kaynağı',
       loan: 'Kime borç verdin?',
+      debt: 'Kimden borç aldın?',
     }[mode];
     name.setAttribute('aria-label', name.placeholder);
     find('.category-field').hidden = mode !== 'expense';
@@ -300,6 +333,8 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
   paint();
   for (const b of $$('[data-kind]', sh.body))
     b.onclick = () => {
+      if (mode !== b.dataset.kind && payments.length)
+        return toast('İşlem türünü değiştirmek için önce ödeme kayıtlarını kaldır.');
       mode = b.dataset.kind;
       fixed = true;
       haptic();
@@ -312,8 +347,8 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
   for (const b of $$('[data-expand]', sh.body))
     b.onclick = () => {
       const k = b.dataset.expand;
-      if (k === 'reminder' && mode === 'loan' && payments.length && left() === 0)
-        return toast('Bu alacağın tamamı tahsil edildi.');
+      if (k === 'reminder' && personalMode() && payments.length && left() === 0)
+        return toast(mode === 'debt' ? 'Bu borcun tamamı ödendi.' : 'Bu alacağın tamamı tahsil edildi.');
       if (k === 'note' && expanded(k) && find('.memo').value.trim()) {
         find('.memo').focus();
         return;
@@ -340,31 +375,40 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
     paintCategory();
   };
   price.oninput = () => {
-    if (mode === 'loan') collections();
+    if (personalMode()) collections();
   };
   find('.collections').onclick = async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
+    const owing = mode === 'debt';
     if (b.dataset.undo !== undefined) {
-      if (await confirmDanger('Bu tahsilatı kayıttan çıkarmak istiyor musun?', 'Tahsilatı Kaldır')) {
+      if (
+        await confirmDanger(
+          owing
+            ? 'Bu ödemeyi kayıttan çıkarmak istiyor musun?'
+            : 'Bu tahsilatı kayıttan çıkarmak istiyor musun?',
+          owing ? 'Ödemeyi Kaldır' : 'Tahsilatı Kaldır',
+        )
+      ) {
         payments.splice(Number(b.dataset.undo), 1);
         paint();
       }
       return;
     }
     if (!b.hasAttribute('data-payment')) return;
-    if (!date.value || date.value > now().date) return toast('Önce borç verdiğin tarihi kontrol et.');
+    if (!date.value || date.value > now().date)
+      return toast('Önce borcun başlangıç tarihini kontrol et.');
     const pay = sheet({
-      title: 'Tahsilat Ekle',
+      title: owing ? 'Ödeme Ekle' : 'Tahsilat Ekle',
       right: 'Ekle',
       full: false,
-      body: `<div class="form"><p>Kalan Alacak · ${money(left())}</p><div class="fields"><label class="field"><span>Tutar</span><input aria-label="Tahsilat Tutarı" inputmode="decimal" value="${amountInput(left())}"><b>TL</b></label><label class="field"><span>Tarih</span>${picker(now().date)}</label></div><p>Tahsilatı ekledikten sonra alacak kaydını kaydet.</p></div>`,
+      body: `<div class="form"><p>${owing ? 'Kalan Borç' : 'Kalan Alacak'} · ${money(left())}</p><div class="fields"><label class="field"><span>Tutar</span><input aria-label="${owing ? 'Ödeme Tutarı' : 'Tahsilat Tutarı'}" inputmode="decimal" value="${amountInput(left())}"><b>TL</b></label><label class="field"><span>Tarih</span>${picker(now().date)}</label></div><p>${owing ? 'Ödemeyi ekledikten sonra borç kaydını kaydet.' : 'Tahsilatı ekledikten sonra alacak kaydını kaydet.'}</p></div>`,
       onRight: () => {
         const cents = parseMoney($('[inputmode=decimal]', pay.body).value),
           d = $('[data-picker=date]', pay.body).value;
-        if (!cents || cents > left()) return toast('Tutar kalan alacağı aşamaz.');
+        if (!cents || cents > left()) return toast('Tutar kalan bakiyeyi aşamaz.');
         if (!d || d < date.value || d > now().date)
-          return toast('Borç verdiğin gün ile bugün arasında bir tarih seç.');
+          return toast('Borcun başlangıcı ile bugün arasında bir tarih seç.');
         payments.push({ date: d, cents });
         pay.close();
         paint();
@@ -394,7 +438,7 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
       updatePicker(date);
     }
     if (oldMode !== mode || oldCode !== code) paint();
-    else if (mode === 'loan') collections();
+    else if (personalMode()) collections();
     else if (mode === 'expense') paintCategory();
     if (!listening())
       feedback.textContent = result.cents
@@ -500,20 +544,15 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
       name.focus();
       throw Error(name.placeholder + ' alanını doldur.');
     }
-    const reminder = expanded('reminder')
-      ? {
-          date: find('.reminder [data-picker=date]').value,
-          time: find('.reminder [data-picker=time]').value,
-        }
-      : null;
-    if (reminder && (!reminder.date || !reminder.time))
-      throw Error('Hatırlatma tarihini ve saatini seç.');
-    if (
-      reminder &&
-      JSON.stringify(initial.reminder) !== JSON.stringify(reminder) &&
-      localTime(reminder.date, reminder.time) <= Date.now()
-    )
-      throw Error('Hatırlatma için ileri bir saat seç.');
+    const selectedAlarms = expanded('reminder') ? alarms() : [];
+    for (const a of selectedAlarms) {
+      if (!a.date || !a.time) throw Error('Hatırlatma tarihini ve saatini seç.');
+      if (
+        !initialAlarms.some((r) => r.date === a.date && r.time === a.time) &&
+        localTime(a.date, a.time) <= Date.now()
+      )
+        throw Error('Hatırlatma için ileri bir saat seç.');
+    }
     const item = {
       ...initial,
       title: name.value.trim(),
@@ -524,7 +563,8 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
       category: mode === 'expense' ? code : mode,
       payments,
       note: find('.memo').value,
-      reminder,
+      reminder: selectedAlarms[0] || null,
+      moreReminders: selectedAlarms.slice(1),
     };
     await save(entry ? 'edit' : 'add', item);
     onSave?.(item);

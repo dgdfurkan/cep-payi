@@ -6791,3 +6791,290 @@ section.iv-history {
     padding-inline: 12px;
   }
 }
+
+/* Kişisel borçlar ve konut taksitleri */
+.cash-links button {
+  min-width: 0;
+  gap: 5px;
+}
+.cash-summary.balances {
+  border-top: 1px solid var(--fill);
+  padding-top: 12px;
+}
+.alarm-list {
+  display: grid;
+  gap: 8px;
+}
+.temporal.alarm-row {
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) 32px;
+  gap: 5px;
+}
+.temporal.alarm-row label {
+  padding-inline: 8px;
+}
+.temporal.alarm-row .picker {
+  font-size: 13px;
+}
+.alarm-row button[data-drop-alarm] {
+  display: grid;
+  place-items: center;
+}
+.alarm-row button[data-drop-alarm] .i {
+  color: var(--label-2);
+}
+[data-more-alarm] .i {
+  width: 15px;
+  height: 15px;
+}
+.yts-logo {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: 70px;
+  height: 44px;
+  border-radius: 12px;
+  background: #a50b61;
+  padding: 6px;
+  overflow: hidden;
+}
+.yts-logo img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.yts-logo.wide {
+  width: 92px;
+  height: 54px;
+}
+.yts-logo.sm {
+  width: 36px;
+  height: 23px;
+  padding: 3px;
+  border-radius: 6px;
+}
+.bill-sheet .ico .yts-logo {
+  height: 42px;
+  width: 60px;
+}
+.yts-card,
+.yts-head,
+.yts-row {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  width: 100%;
+  gap: 12px;
+}
+.yts-card,
+.yts-row,
+.yts-track,
+.yts-preview,
+.yts-options {
+  padding: 14px;
+  background: var(--card);
+  border-radius: 18px;
+}
+.yts-card,
+.yts-track,
+.yts-preview,
+.yts-options {
+  box-shadow: var(--card-shadow);
+}
+.yts-card {
+  margin: 12px 0;
+}
+.yts-card > span:nth-child(2),
+.yts-head > span:nth-child(2),
+.yts-row > span:nth-child(2) {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.yts-card small,
+.yts small {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--label-2);
+  font-weight: 550;
+}
+.yts-card > .i,
+.yts-row > .i {
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
+  flex: none;
+}
+.yts-card i {
+  background: var(--fill);
+  border-radius: 4px;
+  display: block;
+  height: 4px;
+  margin-top: 3px;
+}
+.yts-card i i {
+  background: var(--accent);
+  margin: 0;
+}
+.yts .field input {
+  width: 38%;
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+  max-width: 54%;
+  font-variant-numeric: tabular-nums;
+}
+.yts .field-label {
+  font-size: 14px;
+}
+.yts .field > b {
+  font-size: 12px;
+  color: var(--label-2);
+}
+.yts .field .picker {
+  font-size: 14px;
+}
+.yts-early button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 650;
+  min-height: 44px;
+}
+.yts-early button .i {
+  width: 17px;
+  height: 17px;
+}
+.yts-options,
+.yts-preview {
+  display: grid;
+  gap: 12px;
+  font-size: 14px;
+}
+.yts-rules {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+.yts-rules b {
+  margin-right: auto;
+}
+.yts-rules button {
+  padding: 10px 8px;
+  border-radius: 12px;
+  background: var(--fill);
+  font-weight: 650;
+  font-size: 12px;
+}
+.yts-rules button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.yts-preview {
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.yts-preview .pay-line {
+  justify-content: space-between;
+}
+.yts-preview .pay-line b,
+.yts-preview strong,
+.yts-row strong {
+  font-variant-numeric: tabular-nums;
+}
+.yts-preview strong {
+  font-size: 18px;
+  color: var(--accent);
+}
+.yts-row {
+  border-radius: 0;
+  gap: 9px;
+  padding: 12px;
+}
+.yts-row + .yts-row {
+  border-top: 1px solid var(--fill);
+}
+.yts-row .tile {
+  height: 34px;
+  width: 34px;
+  border-radius: 10px;
+}
+.yts-row > span:nth-child(2) {
+  font-size: 13px;
+}
+.yts-row strong {
+  font-size: 13px;
+  max-width: 39%;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+.yts-row small.bad {
+  color: var(--red);
+}
+.yts .group > p {
+  padding: 16px;
+}
+.yts-card:active,
+.yts-row:active {
+  background: var(--fill);
+}
+@media (max-width: 390px) {
+  .cash-links {
+    gap: 5px;
+  }
+  .cash-links button {
+    font-size: 12px;
+    padding: 0 2px;
+  }
+  .temporal.alarm-row .menu-caret {
+    display: none;
+  }
+  .temporal.alarm-row {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) 27px;
+  }
+  .yts .field-label {
+    font-size: 13px;
+  }
+  .yts .field {
+    gap: 6px;
+  }
+}
+@media (max-width: 350px) {
+  .type-seg button {
+    font-size: 11.5px;
+    padding: 0;
+  }
+  .cash-links button {
+    font-size: 11px;
+  }
+  .cash-links .i {
+    width: 14px;
+    height: 14px;
+  }
+  .temporal.alarm-row .picker {
+    font-size: 12px;
+  }
+  .yts .field-label i,
+  .yts-row > .i,
+  .yts-early .i {
+    display: none;
+  }
+  .yts-row {
+    padding: 10px;
+    gap: 6px;
+  }
+  .yts-row strong {
+    font-size: 12px;
+  }
+  .yts-early input {
+    font-size: 14px;
+  }
+}

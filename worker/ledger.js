@@ -14,6 +14,11 @@ import {
   money,
   remaining,
   loan,
+  debt,
+  personal,
+  remindersOf,
+  nextReminder,
+  entryTitle,
   expense,
   fold,
 } from '../web/js/domain.js';
@@ -21,10 +26,10 @@ import { spokenExpense, SpokenError } from '../web/js/spoken.js';
 import { detailedRequest } from './report-command.js';
 import { localTime, nextRun, latestDue } from '../web/js/repeat.js';
 import { parseExpense, parseReport } from '../web/js/parse.js';
-import { buttons, escape, report, summary, scheduledReport } from './reports.js';
+import { buttons, escape, report, summary, scheduledReport, fmtDate } from './reports.js';
 
 export const help =
-  'İşlemi yaz veya sesli mesaj gönder.\n\nDün Migros’ta 245 lira harcadım.\nGelir ek iş 3.000 TL\nAlacak Deniz 1.500 TL\n\nBir kategoriyi görmek için adını yaz. Dönemi ve görünümü de ekleyebilirsin.\n\nMarket\nMarket bu hafta tablo\nBu ay yemek grafiği\n/rapor hafta\n/rapor geçen ay\n/rapor 01.01.2027 15.01.2027\n/limit hafta\n/gelirler\n/odenecek\nElektrik faturası her ayın 10’u ile 15’i arası\n/alacaklar\n/portfoy\n/portfoy bist\n/portfoy abd\n/portfoy altın\n/portfoy döviz\n/portfoy binance\n/portfoy binance tr\n/ozet\n/kategoriler';
+  'İşlemi yaz veya sesli mesaj gönder.\n\nDün Migros’ta 245 lira harcadım.\nGelir ek iş 3.000 TL\nAlacak Deniz 1.500 TL\nBorç Selin 900 TL\n\nBir kategoriyi görmek için adını yaz. Dönemi ve görünümü de ekleyebilirsin.\n\nMarket\nMarket bu hafta tablo\nBu ay yemek grafiği\n/rapor hafta\n/rapor geçen ay\n/rapor 01.01.2027 15.01.2027\n/limit hafta\n/gelirler\n/odenecek\nElektrik faturası her ayın 10’u ile 15’i arası\n/alacaklar\n/borclar\n/portfoy\n/portfoy bist\n/portfoy abd\n/portfoy altın\n/portfoy döviz\n/portfoy binance\n/portfoy binance tr\n/ozet\n/kategoriler';
 
 export class Ledger {
   constructor(sql, transaction) {
@@ -108,6 +113,45 @@ export class Ledger {
     this.run('DELETE FROM events WHERE id=?', id);
     if (next) this.run('INSERT INTO events VALUES (?,?)', id, next.due);
   }
+  planReminders(prev, entry, historical = false) {
+    const base = 'item:' + (entry || prev).id;
+    const times = (e) => new Set(remindersOf(e).map((r) => localTime(r.date, r.time)));
+    const old = times(prev),
+      next = times(entry);
+    // Eski sürüm tek hatırlatmayı doğrudan hareket kimliğiyle saklıyordu.
+    if (prev?.reminder) {
+      const t = localTime(prev.reminder.date, prev.reminder.time);
+      this.run('UPDATE events SET id=? WHERE id=? AND due=?', base + ':' + t, base, t);
+      if (!next.has(t)) this.setEvent(base, null);
+    }
+    for (const t of old) if (!next.has(t)) this.setEvent(base + ':' + t, null);
+    for (const t of next)
+      if (!old.has(t) && (!historical || t >= Date.now())) this.setEvent(base + ':' + t, t);
+  }
+  reminderMessage(e, event, when) {
+    const r = remindersOf(e).find((x) => localTime(x.date, x.time) === when);
+    if (!r || (personal(e) && !remaining(e))) return null;
+    const text = [
+      debt(e)
+        ? '<b>Borç Hatırlatması</b>'
+        : loan(e)
+          ? '<b>Alacak Hatırlatması</b>'
+          : '<b>Kayıt Hatırlatması</b>',
+      escape(entryTitle(e.title)) + ' · ' + money(e.cents),
+      personal(e) ? (debt(e) ? 'Kalan Borç · ' : 'Kalan Alacak · ') + money(remaining(e)) : null,
+      r.date.split('-').reverse().join('.') + ' · ' + r.time + ' · İstanbul',
+    ]
+      .filter(Boolean)
+      .join('\n');
+    return {
+      text,
+      event,
+      when,
+      ...(personal(e)
+        ? { reply_markup: buttons([[debt(e) ? 'Ödedim' : 'Tahsil Ettim', 'tx:paid:' + e.rev]]) }
+        : {}),
+    };
+  }
   // Bir zaman dilimini kuyruğa alma ve sıradaki zamanı belirleme bölünmez bir işlemdir.
   tick(ts = Date.now()) {
     this.tx(() => {
@@ -159,15 +203,8 @@ export class Ledger {
           }
         } else {
           const e = state.entries.find((e) => e.id === key);
-          if (!e?.reminder || (loan(e) && !remaining(e))) continue;
-          const text = [
-            loan(e) ? '<b>Alacak Hatırlatması</b>' : '<b>Kayıt Hatırlatması</b>',
-            escape(e.title) + ' · ' + money(e.cents),
-            loan(e) ? 'Kalan Alacak · ' + money(remaining(e)) : null,
-          ]
-            .filter(Boolean)
-            .join('\n');
-          this.enqueue({ text, event: id }, ts);
+          const alarm = this.reminderMessage(e, id, when);
+          if (alarm) this.enqueue(alarm, ts);
         }
       }
     });
@@ -213,9 +250,11 @@ export class Ledger {
     if (op.kind === 'remove') this.run('DELETE FROM entries WHERE id=?', entry.id);
     else this.run('INSERT OR REPLACE INTO entries VALUES (?,?)', entry.id, JSON.stringify(entry));
     const prev = before.entries.find((e) => e.id === entry.id);
-    const alarm = op.kind === 'remove' ? null : entry.reminder;
-    if (JSON.stringify(alarm) !== JSON.stringify(prev?.reminder))
-      this.setEvent('item:' + entry.id, alarm ? localTime(alarm.date, alarm.time) : null);
+    this.planReminders(
+      prev,
+      op.kind === 'remove' ? null : entry,
+      op.history === true && op.kind === 'add',
+    );
     if (
       (op.history === true && op.kind === 'add') ||
       (!mid && !directReply && after.prefs.receipt === false)
@@ -230,7 +269,9 @@ export class Ledger {
             ? 'Harcama kaydedildi.'
             : loan(entry)
               ? 'Alacak kaydedildi.'
-              : 'Gelir kaydedildi.';
+              : debt(entry)
+                ? 'Borç kaydedildi.'
+                : 'Gelir kaydedildi.';
     const message = {
       text: summary(after, entry, heading),
       receipt: entry.id,
@@ -323,18 +364,27 @@ export class Ledger {
           );
         return this.enqueue({ session: scopes[target] });
       }
-      if (/^alacaklar(im)?$/.test(question)) {
-        const open = state.entries.filter((e) => loan(e) && remaining(e) > 0);
-        if (!open.length) return reply('Açık alacağın yok.');
+      if (/^(alacaklar|borclar)(im)?$/.test(question)) {
+        const owing = question.startsWith('borc');
+        const open = state.entries.filter((e) => (owing ? debt(e) : loan(e)) && remaining(e) > 0);
+        if (!open.length) return reply(owing ? 'Açık borcun yok.' : 'Açık alacağın yok.');
         const total = open.reduce((n, e) => n + remaining(e), 0);
         for (let i = 0; i < open.length; i += 20)
           reply(
-            '<b>Alacaklar · ' +
+            (owing ? '<b>Borçlar · ' : '<b>Alacaklar · ') +
               money(total) +
               '</b>\n' +
               open
                 .slice(i, i + 20)
-                .map((e) => escape(e.title) + ' · ' + money(remaining(e)))
+                .map((e) => {
+                  const next = nextReminder(e, stamp);
+                  return (
+                    escape(entryTitle(e.title)) +
+                    ' · ' +
+                    money(remaining(e)) +
+                    (next ? '\nHatırlatma · ' + fmtDate(next.date) + ' · ' + next.time : '')
+                  );
+                })
                 .join('\n'),
           );
         return;
@@ -397,6 +447,10 @@ export class Ledger {
       if (!this.run("SELECT 1 FROM jobs WHERE id=? AND status='pending'", job.id).length) continue;
       const spec = JSON.parse(job.data);
       let msg = spec.bill ? this.bots.prepare(spec, ts) : spec;
+      if (spec.event?.startsWith('item:') && spec.when) {
+        const entry = this.read().entries.find((e) => e.id === spec.event.split(':')[1]);
+        msg = this.reminderMessage(entry, spec.event, spec.when);
+      }
       if (spec.session && spec.when && ts - spec.when >= 1800000) msg = null;
       if (spec.receipt && msg && !msg.edit) msg.edit = this.get('receipt:' + spec.receipt) || undefined;
       if (spec.amount && this.get('billAmount')?.bill !== spec.amount.bill) msg = null;

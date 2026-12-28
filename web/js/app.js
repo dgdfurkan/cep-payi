@@ -47,8 +47,19 @@ import {
   removeEntry,
 } from './forms.js';
 import { voiceSupported } from './voice.js';
-import { entryTitle, income, loan, expense, remaining, cashflow } from './domain.js';
+import {
+  entryTitle,
+  income,
+  personal,
+  debt,
+  nextReminder,
+  remindersOf,
+  expense,
+  remaining,
+  cashflow,
+} from './domain.js';
 import { openBillList, openBill, billCount } from './billsview.js';
+import { housingCard, housing } from './housing.js';
 import { linkedBill, billText, futureBills } from './bills.js';
 import { monthlyReport, monthlyLink } from './monthly.js';
 import { plans } from './plans.js';
@@ -151,14 +162,18 @@ function progress(k, spent, limit) {
  <div class="track"><i style="width:${Math.min(100, (spent * 100) / limit)}%"></i></div>
  <div class="amounts"><span>${money(spent)} harcandı</span><span>${money(limit)}</span></div></button>`;
 }
+function reminderLine(e, full = false) {
+  const r = nextReminder(e);
+  return r ? `<small class="memo-line">${icon('bell')} ${short(r.date, full)} · ${r.time}</small>` : '';
+}
 function list(entries) {
   return `<div class="tasks">${entries
     .map(
       (e) => `<div class="movement" data-row="${e.id}">
  <button class="task" data-act="edit" data-id="${e.id}">${tile(e.category, e.title)}
- <span class="detail"><strong>${esc(entryTitle(e.title))}</strong><small>${esc(label(model().prefs, e.category))} · ${period === 'day' ? e.time : short(e.date)}${loan(e) ? ' · ' + (remaining(e) ? 'Kalan ' + money(remaining(e)) : 'Tahsil Edildi') : ''}</small>
- ${e.note ? `<small class="memo-line">${esc(e.note)}</small>` : ''}${e.reminder ? `<small class="memo-line">${icon('bell')} ${short(e.reminder.date)} · ${e.reminder.time}</small>` : ''}</span>
- <b class="money ${income(e) ? 'positive' : loan(e) ? 'credit' : ''}">${income(e) ? '+' : ''}${money(e.cents)}</b></button>
+ <span class="detail"><strong>${esc(entryTitle(e.title))}</strong><small>${esc(label(model().prefs, e.category))} · ${period === 'day' ? e.time : short(e.date)}${personal(e) ? ' · ' + (remaining(e) ? 'Kalan ' + money(remaining(e)) : debt(e) ? 'Ödendi' : 'Tahsil Edildi') : ''}</small>
+ ${e.note ? `<small class="memo-line">${esc(e.note)}</small>` : ''}${reminderLine(e)}</span>
+ <b class="money ${income(e) ? 'positive' : personal(e) ? 'credit' : ''}">${income(e) || debt(e) ? '+' : ''}${money(e.cents)}</b></button>
  <button class="swipe-delete" data-act="remove" data-id="${e.id}" aria-label="Kaydı Sil">${icon('trash')}Sil</button></div>`,
     )
     .join('')}</div>`;
@@ -230,39 +245,43 @@ function finance() {
  <div class="pay-line"><b>Dönem Farkı</b><strong class="${flow.net < 0 ? 'bad' : 'positive'}">${money(flow.net)}</strong></div>
  <div class="cash-summary"><span>Gelir<b>${money(flow.received)}</b></span><span>Harcama<b>${money(flow.spent)}</b></span></div>
  ${flow.lent || flow.repaid ? `<div class="cash-summary"><span>Verilen Borç<b>${money(flow.lent)}</b></span><span>Tahsilat<b>${money(flow.repaid)}</b></span></div>` : ''}
+ ${flow.borrowed || flow.returned ? `<div class="cash-summary"><span>Alınan Borç<b>${money(flow.borrowed)}</b></span><span>Geri Ödeme<b>${money(flow.returned)}</b></span></div>` : ''}
  ${upcoming.length ? `<button class="upcoming-pay" data-act="bills">${icon('bill')}<span>Yaklaşan Ödemeler<small>${nextTotals.missing ? nextTotals.missing + ' tutar henüz girilmedi.' : 'Ödeme onaylandığında limitin güncellenir.'}</small></span><strong>${nextTotals.known ? money(nextTotals.known) : 'Ayrıntılar'}</strong></button>` : ''}
- <div class="cash-links"><button data-act="ledger" data-id="income">${icon('income')}Gelirler</button><button data-act="ledger" data-id="loan">${icon('loan')}Alacaklar</button></div>
+ <div class="cash-links"><button data-act="ledger" data-id="income">${icon('income')}Gelirler</button><button data-act="ledger" data-id="loan">${icon('loan')}Alacaklar</button><button data-act="ledger" data-id="debt">${icon('debt')}Borçlar</button></div>
+ ${flow.owed || flow.outstanding ? `<div class="cash-summary balances"><span>Kalan Alacak<b>${money(flow.outstanding)}</b></span><span>Kalan Borç<b>${money(flow.owed)}</b></span></div>` : ''}
  </div>
+ ${housingCard(s.bills)}
  <div class="group">${row({ ic: 'bill', act: 'bills', label: 'Faturalar', value: billCount() ? billCount() + ' bekliyor' : (s.bills || []).length + ' kayıt' })}${row({ ic: 'bell', act: 'plans', label: 'Bildirim Planları', value: (s.prefs.schedules || []).filter((r) => r.enabled).length + ' etkin' })}</div>`;
 }
 function book(kind) {
   const s = model(),
-    isLoan = kind === 'loan';
+    owing = kind === 'debt',
+    isLoan = owing || kind === 'loan';
   const items = isLoan
     ? s.entries
-        .filter(loan)
+        .filter((e) => e.category === kind)
         .sort((a, b) => Number(!!remaining(b)) - Number(!!remaining(a)) || b.date.localeCompare(a.date))
     : select(s, selected, period, 'income');
   const total = isLoan ? items.reduce((n, e) => n + remaining(e), 0) : sum(items);
   const sh = sheet({
-    title: isLoan ? 'Alacaklar' : 'Gelirler',
+    title: owing ? 'Borçlar' : isLoan ? 'Alacaklar' : 'Gelirler',
     left: 'Kapat',
     full: true,
     body: `<div class="form register">
- <p>${isLoan ? 'Tüm Dönemlerdeki Açık Alacaklar' : span(range(s.prefs, selected, period))}</p><strong class="total">${money(total)}</strong>
- <button class="big-btn" data-record>${icon('plus')}${isLoan ? 'Alacak Ekle' : 'Gelir Ekle'}</button>
- ${!items.length ? `<p>${isLoan ? 'Henüz alacak kaydı yok.' : 'Bu dönemde kayıtlı gelir yok.'}</p>` : ''}
+ <p>${owing ? 'Tüm Dönemlerdeki Açık Borçlar' : isLoan ? 'Tüm Dönemlerdeki Açık Alacaklar' : span(range(s.prefs, selected, period))}</p><strong class="total">${money(total)}</strong>
+ <button class="big-btn" data-record>${icon('plus')}${owing ? 'Borç Ekle' : isLoan ? 'Alacak Ekle' : 'Gelir Ekle'}</button>
+ ${!items.length ? `<p>${owing ? 'Henüz borç kaydı yok.' : isLoan ? 'Henüz alacak kaydı yok.' : 'Bu dönemde kayıtlı gelir yok.'}</p>` : ''}
  ${items
    .map(
      (
        e,
      ) => `<button class="account-item" data-item="${e.id}"><span class="pay-line"><strong>${esc(entryTitle(e.title))}</strong><b>${money(e.cents)}</b></span>
- <small>${short(e.date, true)}${isLoan ? ' · ' + (remaining(e) ? 'Kalan ' + money(remaining(e)) : 'Tahsil Edildi') : ''}</small>
+ <small>${short(e.date, true)}${isLoan ? ' · ' + (remaining(e) ? 'Kalan ' + money(remaining(e)) : owing ? 'Ödendi' : 'Tahsil Edildi') : ''}</small>
  ${e.note ? `<small>${esc(e.note)}</small>` : ''}
- ${e.reminder ? `<small>${icon('bell')} ${short(e.reminder.date, true)} · ${e.reminder.time}</small>` : ''}</button>`,
+ ${reminderLine(e, true)}</button>`,
    )
    .join('')}
- <p>${isLoan ? 'Tahsilat eklemek veya hatırlatma kurmak için kayda dokun.' : 'Maaş günü yalnızca bütçe dönemini belirler. Hesabına yatan tutarı gelir olarak ekle.'}</p></div>`,
+ <p>${owing ? 'Ödeme eklemek veya hatırlatma kurmak için kayda dokun.' : isLoan ? 'Tahsilat eklemek veya hatırlatma kurmak için kayda dokun.' : 'Maaş günü yalnızca bütçe dönemini belirler. Hesabına yatan tutarı gelir olarak ekle.'}</p></div>`,
   });
   sh.body.onclick = (e) => {
     const button = e.target.closest('button');
@@ -356,7 +375,7 @@ function settings() {
  <div class="section-h">Veriler ve Kurulum</div><div class="group">
  ${row({ ic: 'share', label: 'Kayıtları Dışa Aktar', act: 'export', value: 'JSON' })}
  ${row({ ic: 'mobile', label: 'Ana Ekrana Ekleme', act: 'install' })}
- </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.13.0</div>`;
+ </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.14.0</div>`;
 }
 window.addEventListener('quotes', () => {
   if (tab === 'budget') render();
@@ -495,8 +514,8 @@ function conflict() {
           short(item.date, true),
           item.time,
           item.note,
-          loan(item) ? 'Kalan ' + money(remaining(item)) : null,
-          item.reminder ? short(item.reminder.date, true) + ' ' + item.reminder.time : null,
+          personal(item) ? 'Kalan ' + money(remaining(item)) : null,
+          ...remindersOf(item).map((r) => short(r.date, true) + ' ' + r.time),
         ]
           .filter(Boolean)
           .join(' · ')
@@ -661,6 +680,8 @@ async function action(el) {
       return reviewPending();
     case 'ledger':
       return book(id);
+    case 'housing':
+      return housing({ saved: model().bills.find((b) => b.id === id) });
     case 'bills':
       return openBillList();
     case 'monthly':

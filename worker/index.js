@@ -56,7 +56,7 @@ async function route(req, env) {
   const url = new URL(req.url);
   const path = url.pathname;
   if (path === '/health')
-    return json({ service: 'cep-payi', version: '0.13.0', telegram: ready(env), voice: !!env.AI });
+    return json({ service: 'cep-payi', version: '0.14.0', telegram: ready(env), voice: !!env.AI });
   if (!path.startsWith('/api/') && path !== '/telegram/webhook') return env.ASSETS.fetch(req);
   if (req.method !== 'POST') return json({ error: 'Bu istek desteklenmiyor.' }, 405);
   const quick = path === '/api/quick';
@@ -113,7 +113,7 @@ export class Account extends DurableObject {
     this.db = new Ledger(ctx.storage.sql, (fn) => ctx.storage.transactionSync(fn));
   }
   async commands() {
-    if (this.db.get('menuVersion') === 5) return;
+    if (this.db.get('menuVersion') === 6) return;
     if (!this.commandTask)
       this.commandTask = (async () => {
         await tg(this.env, 'setMyCommands', {
@@ -124,6 +124,7 @@ export class Account extends DurableObject {
             { command: 'ozet', description: 'Bu ayın özeti' },
             { command: 'limit', description: 'Hafta başından beri harcama ve kalan limit' },
             { command: 'gelirler', description: 'Bu dönemdeki gelirler' },
+            { command: 'borclar', description: 'Ödemediğin borçlar ve kalan tutarlar' },
             { command: 'alacaklar', description: 'Tahsil edilmeyen alacaklar' },
             { command: 'kategoriler', description: 'Kategoriler' },
             { command: 'tablo', description: 'Harcama tablosu' },
@@ -132,7 +133,7 @@ export class Account extends DurableObject {
           ],
         });
 
-        this.db.put('menuVersion', 5);
+        this.db.put('menuVersion', 6);
       })().finally(() => {
         this.commandTask = null;
       });

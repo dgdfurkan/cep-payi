@@ -1,6 +1,7 @@
 import { UID, now, add, money, fold, parseMoney, operation } from '../web/js/domain.js';
 import {
   BILL_TYPES,
+  installmentTitle,
   isCycle,
   periodOf,
   billSpan,
@@ -47,7 +48,7 @@ export function billCard(b, key, ts, menu = false) {
     .map((d) => localTime(d, b.time))
     .filter((d) => d > Math.max(until, ts));
   const text = [
-    '<b>' + escape(b.title) + '</b>',
+    '<b>' + escape(installmentTitle(b, key)) + '</b>',
     span(b, key) + price(periodOf(b, key)),
     until ? 'Ertelendi · ' + whenText(until, ts) : '',
     nextLine(future, ts),
@@ -179,7 +180,7 @@ export class BillBot {
     if (!b) db.run("DELETE FROM jobs WHERE json_extract(data,'$.bill')=?", id);
     for (const m of db.run('SELECT * FROM bill_msgs WHERE bill=?', id)) {
       if (key && m.period !== key) continue;
-      if (!pending(b, m.period)) this.forget(m);
+      if (!pending(b, m.period) || b.plan?.muted) this.forget(m);
       else if (m.kind === 'r') {
         if (m.photo && (!b.tgPhoto || m.photo !== b.periods[m.period]?.photo)) this.forget(m);
         else this.edit(m);
@@ -222,7 +223,7 @@ export class BillBot {
   prepare(job, ts) {
     const b = this.one(job.bill),
       key = job.period;
-    if (!pending(b, key)) return null;
+    if (!pending(b, key) || b.plan?.muted) return null;
     if (!job.edit && snoozeOf(b, key)?.until > ts) return null;
     // Bekleme süresinde değişen bir planın eski bildirimini yeniden gönderme.
     if (!job.edit && job.when) {
@@ -316,7 +317,7 @@ export class BillBot {
       id,
       key,
     )[0];
-    if (!b || !/^20\d\d-\d\d-01$/.test(key) || !isCycle(b, key)) return 'Bu fatura artık yok.';
+    if (!b || !/^20\d\d-\d\d-0[12]$/.test(key) || !isCycle(b, key)) return 'Bu fatura artık yok.';
     if (!pending(b, key)) return 'Bu dönem zaten tamamlandı.';
     if (!m) return 'En son hatırlatmayı kullan.';
     if (action === 'bd') {
@@ -362,7 +363,7 @@ export class BillBot {
               .map(
                 (o) =>
                   '• ' +
-                  escape(o.bill.title) +
+                  escape(installmentTitle(o.bill, o.key)) +
                   ' · ' +
                   spanText(o.start, o.end) +
                   price(o) +
@@ -449,6 +450,10 @@ export class BillBot {
     }
     const raw = parseBill(text, now(ts).date);
     if (!raw) return false;
+    if (raw.type === 'sinpas') {
+      send('Sinpaş YTS için Bütçe bölümünden ilk taksit tarihini ve ödeme planını belirleyebilirsin.');
+      return true;
+    }
     if (raw.title.length > 64 || raw.interval > 120 || raw.interval < 1) {
       send('Fatura adını ve kaç ayda bir ödeneceğini kontrol et.');
       return true;

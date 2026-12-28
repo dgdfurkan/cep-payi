@@ -493,6 +493,23 @@ try {
     'kahve',
   );
   console.log('Portföy, piyasa sorgusu, Telegram kartında tutar ve kategori düzeltmesi doğrulandı.');
+  const debt = operation('add', {
+    title: 'Ece',
+    category: 'debt',
+    date: '2020-01-05',
+    time: '12:00',
+    cents: 100000,
+    reminder: { date: '2020-01-06', time: '17:09' },
+    moreReminders: [{ date: '2090-01-05', time: '11:55' }],
+    payments: [{ date: '2020-01-05', cents: 32000 }],
+  });
+  await api('sync', { op: debt });
+  const alarm = await expectMessage((m) => m.text?.includes('Borç Hatırlatması'));
+  assert.match(alarm.text, /Kalan Borç · 680,00 TL/);
+  assert.match(alarm.text, /06\.01\.2020 · 17:09 · İstanbul/);
+  await post(hook, message('/borclar', 1505), secret);
+  await expectMessage((m) => m.text?.includes('Borçlar · 680,00 TL'));
+  console.log('Kısmi ödeme, borç bakiyesi ve İstanbul saatine göre Telegram uyarısı doğrulandı.');
   await api('unlink');
   await siriCall(finalCode, spent, 401);
   await api('sync', {}, 401);

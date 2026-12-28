@@ -330,11 +330,17 @@ export function parseExpense(text, prefs, at = now(), selectedDate = at.date) {
     /^(?:\/)?gelir(?:\s|$)/.test(fold(text)) ||
     (!tokens.some((t) => ['harcadim', 'odedim', 'verdim'].includes(t)) &&
       tokens.some((t) => ['maas', 'maasim', 'maasi', 'yatti', 'kazandim', 'geldi'].includes(t)));
+  const isDebt =
+    (/^\/?borc(?:um)?\s/.test(fold(text)) &&
+      !tokens.some((t) => ['verdim', 'odedim', 'kapattim'].includes(t))) ||
+    (tokens.includes('borc') && (tokens.includes('aldim') || tokens.includes('aldik')));
   const isLoan =
     /^\/?alacak\s/.test(fold(text)) || (tokens.includes('borc') && tokens.includes('verdim'));
   const title = cleanName(
-    (isLoan
-      ? name.filter((n) => !['alacak', '/alacak', 'borc', 'olarak'].includes(fold(n)))
+    (isLoan || isDebt
+      ? name.filter(
+          (n) => !['alacak', '/alacak', 'borc', '/borc', 'borcum', 'olarak', 'odunc'].includes(fold(n)),
+        )
       : hint
         ? name
             .filter(
@@ -350,7 +356,13 @@ export function parseExpense(text, prefs, at = now(), selectedDate = at.date) {
   );
   return {
     title: entryTitle(title || (specified && !hint && !isLoan ? label(prefs, specified) : '')),
-    category: isLoan ? 'loan' : hint ? 'income' : (specified ?? categoryOf(title, prefs)),
+    category: isDebt
+      ? 'debt'
+      : isLoan
+        ? 'loan'
+        : hint
+          ? 'income'
+          : (specified ?? categoryOf(title, prefs)),
     cents: amounts.length === 1 ? amounts[0] : null,
     date,
     time: at.time,

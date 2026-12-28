@@ -83,7 +83,7 @@ export function spokenExpense(raw, prefs, at = now(), selectedDate = at.date) {
     })
     .join(' ');
   const parsed = parseExpense(clean, prefs, at, selectedDate);
-  if (parsed.category === 'income' || parsed.category === 'loan')
+  if (['income', 'loan', 'debt'].includes(parsed.category))
     throw new SpokenError('Yalnızca harcama ekleyebilirsin.');
   if (
     parsed.cents === 100 &&

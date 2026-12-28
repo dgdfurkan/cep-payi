@@ -8,7 +8,8 @@ import {
   fold,
   parseMoney,
   remaining,
-  loan,
+  personal,
+  debt,
   now,
   entryTitle,
 } from '../web/js/domain.js';
@@ -25,7 +26,7 @@ export function receiptActions(e) {
   const other = [['Kaydı Sil', tag('del')]];
   if (expense(e)) other.unshift(['Kategoriyi Düzenle', tag('cats')]);
   rows.push(other);
-  if (loan(e) && remaining(e) > 0) rows.push([['Tahsil Ettim', tag('paid')]]);
+  if (personal(e) && remaining(e) > 0) rows.push([[debt(e) ? 'Ödedim' : 'Tahsil Ettim', tag('paid')]]);
   return buttons(...rows);
 }
 function card(db, state, e, edit, heading = '') {
@@ -150,9 +151,14 @@ export function transactionButton(db, state, cb, active) {
   }
   if (a === 'del') return show('Bu kaydı silmek istiyor musun?', [['Evet, Sil', tag('remove')], back]);
   if (a === 'remove') return db.write(operation('remove', e), edit);
-  if (a === 'paid' && loan(e) && remaining(e))
-    return show('Kalan tutarın tamamını bugün tahsil ettin mi?', [['Evet', tag('pay')], back]);
-  if (a === 'pay' && loan(e) && remaining(e) && now().date >= e.date)
+  if (a === 'paid' && personal(e) && remaining(e))
+    return show(
+      debt(e)
+        ? 'Kalan borcun tamamını bugün ödedin mi?'
+        : 'Kalan tutarın tamamını bugün tahsil ettin mi?',
+      [['Evet', tag('pay')], back],
+    );
+  if (a === 'pay' && personal(e) && remaining(e) && now().date >= e.date)
     return db.write(
       operation('edit', { ...e, payments: [...e.payments, { date: now().date, cents: remaining(e) }] }),
       edit,

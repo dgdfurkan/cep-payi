@@ -62,6 +62,7 @@ const P = {
   coffee:
     '<path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zm13 1h2a2.5 2.5 0 0 1 0 5h-2M7 3v2m4-2v2m4-2v2M3 21h16"/>',
   income: '<path d="M12 3v10m-4-4 4 4 4-4M4 11v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/>',
+  debt: '<path d="M3 5h12v4M3 5v14h11M3 9h18v10H3M21 12h-5a2 2 0 0 0 0 4h5M12 2l-3 3 3 3"/>',
   loan: '<path d="M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4"/>',
   plan: '<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="8.5" cy="14.5" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="14.5" r="1" fill="currentColor" stroke="none"/>',
   notes:
@@ -156,3 +157,6 @@ const P = {
 };
 export const icon = (name, cls = '') =>
   `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[name] || ''}</svg>`;
+
+export const sinpasLogo = (size = '') =>
+  `<span class="yts-logo ${size}"><img src="./icons/sinpas-yts.png" alt="Sinpaş Yapı Tasarruf Sandığı" width="222" height="71"></span>`;

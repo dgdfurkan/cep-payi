@@ -8,6 +8,11 @@ import { firstLink, reconcile } from '../web/js/sync.js';
 import { localTime } from '../web/js/repeat.js';
 import {
   BILL_TYPES,
+  planPeriods,
+  isCycle,
+  billTable,
+  nextBill,
+  billTimes,
   newBill,
   futureBills,
   periodOf,
@@ -15,7 +20,8 @@ import {
   makeSnooze,
   billSpan,
 } from '../web/js/bills.js';
-import { monthlyData } from '../web/js/monthly.js';
+import { monthlyData, billRows } from '../web/js/monthly.js';
+import { scheduledReport } from '../worker/reports.js';
 import { scenario } from '../web/js/scenario.js';
 import { icon } from '../web/js/icons.js';
 function book(t) {
@@ -68,8 +74,8 @@ async function ring(db, ts, mid = 123) {
   }, ts);
   return sent;
 }
-test('32 fatura türünün her birinde geçerli bir çizgi simgesi var', () => {
-  assert.equal(Object.keys(BILL_TYPES).length, 32);
+test('33 ödeme türünün her birinde geçerli bir çizgi simgesi var', () => {
+  assert.equal(Object.keys(BILL_TYPES).length, 33);
   for (const v of Object.values(BILL_TYPES)) assert.match(icon(v.glyph), /<(path|circle|rect)/, v.glyph);
 });
 test('Fatura döneminin ve harcamanın tarihleri ayrıdır. Sonradan girilen tutar aynı harekete bağlanır', (t) => {
@@ -291,4 +297,152 @@ test('Kuyruğa alınmış eski saatin bildirimi daha sonra gönderilmez', async 
   db.commit(operation('bill', { ...db.read().bills[0], time: '11:00', today: '2026-12-28' }));
   assert.equal((await ring(db, at + 1000)).length, 0);
   assert.equal((await ring(db, at + 7200000)).length, 1);
+});
+
+const housingPlan = (mode = 'extra', opts = {}) =>
+  make('sinpas', {
+    first: key,
+    time: '09:00',
+    from: 28,
+    to: 28,
+    before: [],
+    after: [],
+    plan: {
+      principal: 72000000,
+      monthly: 1200000,
+      count: 60,
+      mode,
+      muted: false,
+      early: Array.from({ length: 5 }, (_, i) => ({ day: i ? 31 : 28, cents: 345000 + i * 100 })),
+      ...opts,
+    },
+  });
+test('Konut takviminde aynı ayın iki taksiti ayrıdır. Altıncı ay normal, son ay kesindir', () => {
+  const b = apply(initial(), operation('bill', housingPlan())).bills[0];
+  const rows = planPeriods(b);
+  assert.equal(rows.length, 65);
+  assert.equal(rows[0].key, '2026-12-01');
+  assert.equal(rows[1].key, '2026-12-02');
+  assert.equal(rows[1].start, '2026-12-28');
+  assert.equal(rows[5].start, '2027-02-28');
+  assert.equal(rows[10].start, '2027-05-28');
+  assert.equal(rows[10].cents, 1200000);
+  assert.equal(rows.at(-1).start, '2031-11-28');
+  assert.equal(isCycle(b, '2031-12-01'), false);
+  assert.equal(nextBill(b, localTime('2031-11-28', '09:00')), null);
+  assert.equal(futureBills([b], '2026-12-27').nextTotals.known, 1545000);
+  assert.equal(futureBills([b], '2026-12-28').dueTotals.known, 1545000);
+  assert.equal(billTable([b], '2026-12-29').rows.length, 2);
+  const single = apply(initial(), operation('bill', housingPlan('replace'))).bills[0];
+  assert.equal(planPeriods(single).length, 60);
+  assert.equal(periodOf(single, key).cents, 345000);
+  assert.equal(periodOf(single, '2027-05-01').cents, 1200000);
+  assert.equal(billSpan(single, '2027-01-01').start, '2027-01-31');
+  assert.equal(isCycle(single, '2027-01-02'), false);
+  assert.throws(() => apply(initial(), operation('bill', housingPlan('extra', { count: 0 }))));
+  assert.throws(() =>
+    apply(initial(), operation('bill', housingPlan('extra', { early: [{ day: 32, cents: 50 }] }))),
+  );
+});
+test('Sinpaş ek taksiti Telegram’dan ödendiğinde aynı günün ana taksiti açık kalır', async (t) => {
+  const b = housingPlan(),
+    db = start(t, b);
+  assert.equal(db.nextEvent(), at);
+  assert.equal((await ring(db, at - 1)).length, 0);
+  const messages = [];
+  let mid = 120;
+  db.tick(at);
+  db.tick(at);
+  await db.drain(async (m) => {
+    messages.push(m);
+    return { message_id: ++mid };
+  }, at);
+  assert.equal(messages.length, 2);
+  const idx = messages.findIndex((m) => m.text.includes('Ek Taksit'));
+  assert.ok(idx >= 0);
+  const tag = messages[idx].reply_markup.inline_keyboard[0][0].callback_data;
+  assert.ok(tag.endsWith('2026-12-02'));
+  t.mock.method(Date, 'now', () => at + 1000);
+  const press = (update_id) =>
+    db.receive({ update_id, callback_query: { data: tag, message: { message_id: 121 + idx } } });
+  press(321);
+  press(321);
+  press(322);
+  const state = db.read();
+  assert.equal(state.entries.length, 1);
+  const [e] = state.entries;
+  assert.equal(e.category, 'ev');
+  assert.equal(e.cents, 345000);
+  assert.equal(e.date, '2026-12-28');
+  assert.match(e.title, /1\. Ek Taksit/);
+  assert.equal(futureBills(state.bills, e.date).dueTotals.known, 1200000);
+  assert.equal(
+    db.run('SELECT due FROM events WHERE id=?', 'bill:' + b.id)[0].due,
+    localTime('2027-01-28', '09:00'),
+  );
+  const saved = state.bills[0];
+  assert.throws(() =>
+    db.commit(operation('bill', { ...saved, today: e.date, plan: { ...saved.plan, mode: 'replace' } })),
+  );
+  db.commit(pay(b, paidPatch(null), '2026-12-02'));
+  assert.equal(db.read().entries.length, 0);
+  assert.equal(periodOf(db.read().bills[0], '2026-12-02').cents, 345000);
+});
+test('Taksit saatleri İstanbul saatine göre ötelenir. Ödeme, kapatma ve silme bekleyen uyarıları temizler', async (t) => {
+  const b = { ...housingPlan('extra', { count: 1, early: [] }), before: [1], after: [3] };
+  const db = start(t, b);
+  const expected = [at - day, at, at + 3 * day];
+  assert.deepEqual(
+    billTimes(db.read().bills[0], at - 2 * day, at + 4 * day).map((x) => x.due),
+    expected,
+  );
+  const modify = (patch) =>
+    db.commit(operation('bill', { ...db.read().bills[0], today: '2026-12-27', ...patch }));
+  modify({ time: '09:07' });
+  assert.equal(db.nextEvent(), at + 420000);
+  modify({ plan: { ...b.plan, muted: true } });
+  assert.equal(db.nextEvent(), null);
+  modify({ plan: b.plan });
+  assert.equal(db.nextEvent(), at + 420000);
+  db.tick(at + 420000);
+  db.commit(pay(b, paidPatch('done', now(at + 420000))));
+  assert.equal(db.nextEvent(), null);
+  assert.equal((await ring(db, at + 3 * day + 420000)).length, 0);
+  const current = db.read().bills[0];
+  db.commit(operation('bill-remove', current));
+  assert.equal(db.read().entries.length, 1);
+  assert.equal(db.nextEvent(), null);
+});
+
+test('Taksit vadesi ve gerçekleşen ödeme korunur. İlk eşitlemede, raporda ve tekrar onayda tutar bir kez sayılır', () => {
+  const b = housingPlan();
+  const extra = '2027-01-02',
+    expected = 310000;
+  let s = apply(initial(), operation('bill', b));
+  s = apply(s, pay(b, { ...done, cents: expected }, extra));
+  s = apply(s, pay(b, { ...done, cents: 355000 }, extra));
+  const saved = s.bills[0];
+  const early = saved.plan.early.map((o) => ({ ...o, day: 20, cents: 400000 }));
+  s = apply(s, operation('bill', { ...saved, plan: { ...saved.plan, early }, today: '2027-01-03' }));
+  const synced = firstLink(s).state;
+  const actual = periodOf(synced.bills[0], extra);
+  assert.equal(actual.start, '2027-01-31');
+  assert.equal(actual.cents, expected);
+  assert.equal(actual.paidOn, '2027-01-02');
+  assert.equal(periodOf(synced.bills[0], '2027-02-02').start, '2027-02-20');
+  assert.equal(periodOf(synced.bills[0], '2027-02-02').cents, 400000);
+  const date = '2027-01-04';
+  const month = monthlyData(synced, date);
+  assert.equal(month.fixed, expected);
+  assert.equal(month.flow.spent, expected);
+  assert.match(billRows(month), /sinpas-yts.png/);
+  const pdf = scheduledReport(
+    synced,
+    { period: 'month', scope: 'all', format: 'pdf' },
+    { date, time: '15:00' },
+  )[0].pdf;
+  assert.equal(pdf.flow.spent, expected);
+  assert.equal(pdf.paid.length, 1);
+  assert.equal(pdf.paid[0].title, 'Sinpaş YTS · 2. Ek Taksit');
+  assert.equal(pdf.ledger.filter((e) => e.billed).length, 1);
 });

@@ -277,9 +277,11 @@ export async function reportPdf(r, wasm, ttf, requestLogo) {
   for (const [kind, key, name] of [
     ['income', 'received', 'Gelir Kaynakları'],
     ['loan', 'lent', 'Verilen Borçlar'],
+    ['debt', 'borrowed', 'Alınan Borçlar'],
   ]) {
-    await section(name, money(f[key]), r.ledger.filter((e) => e.category === kind).map(entryRow));
+    await section(name, money(f[key] || 0), r.ledger.filter((e) => e.category === kind).map(entryRow));
   }
+  if (r.returned?.length) await section('Geri Ödemeler', money(f.returned), r.returned.map(entryRow));
   await section('Tahsilatlar', money(f.repaid), r.repaid.map(entryRow));
   await section(
     'Diğer Harcamalar',

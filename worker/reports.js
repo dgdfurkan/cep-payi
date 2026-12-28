@@ -13,8 +13,12 @@ import {
   cats,
   remaining,
   loan,
+  debt,
+  personal,
+  remindersOf,
   SPECIAL,
 } from '../web/js/domain.js';
+import { installmentTitle } from '../web/js/bills.js';
 import { statement } from '../web/js/statement.js';
 import { snapshot } from '../web/js/repeat.js';
 
@@ -25,18 +29,22 @@ export const buttons = (...rows) => ({
 });
 export const fmtDate = (d) => d.slice(8) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4);
 export function summary(state, e, heading = '') {
-  if (loan(e))
+  if (personal(e))
     return [
       heading,
-      '🤝 <b>' + escape(entryTitle(e.title)) + ' · ' + money(e.cents) + '</b>',
-      'Verilen Borç · ' + fmtDate(e.date) + ' · ' + e.time,
+      '<b>' + escape(entryTitle(e.title)) + ' · ' + money(e.cents) + '</b>',
+      (debt(e) ? 'Alınan Borç · ' : 'Verilen Borç · ') + fmtDate(e.date) + ' · ' + e.time,
       state.entries.some((x) => x.id === e.id)
         ? remaining(e)
-          ? 'Kalan Alacak · ' + money(remaining(e))
-          : 'Tamamı tahsil edildi.'
+          ? (debt(e) ? 'Kalan Borç · ' : 'Kalan Alacak · ') + money(remaining(e))
+          : debt(e)
+            ? 'Tamamı ödendi.'
+            : 'Tamamı tahsil edildi.'
         : null,
       state.entries.some((x) => x.id === e.id) && e.reminder
-        ? 'Hatırlatma · ' + fmtDate(e.reminder.date) + ' · ' + e.reminder.time
+        ? remindersOf(e)
+            .map((r) => 'Hatırlatma · ' + fmtDate(r.date) + ' · ' + r.time)
+            .join('\n')
         : null,
     ]
       .filter(Boolean)
@@ -68,11 +76,13 @@ export function summary(state, e, heading = '') {
 export function draftView(state, e) {
   return {
     text:
-      (loan(e)
-        ? '<b>Alacak Taslağı</b>\n\n🤝'
-        : e.category === 'income'
-          ? '<b>Gelir Taslağı</b>\n\n💰'
-          : '<b>Harcama Taslağı</b>\n\n' + cats(state.prefs)[e.category][3]) +
+      (debt(e)
+        ? '<b>Borç Taslağı</b>\n\n'
+        : loan(e)
+          ? '<b>Alacak Taslağı</b>\n\n🤝'
+          : e.category === 'income'
+            ? '<b>Gelir Taslağı</b>\n\n💰'
+            : '<b>Harcama Taslağı</b>\n\n' + cats(state.prefs)[e.category][3]) +
       ' ' +
       escape(entryTitle(e.title)) +
       ' · <b>' +
@@ -198,7 +208,7 @@ export function scheduledReport(state, rule, stamp) {
         key,
         cents,
         tracked,
-        title: b.title,
+        title: installmentTitle(b, key),
         type: b.type,
       })),
       ledger: r.ledger.map(({ id, title, category, cents, date, time }) => ({
@@ -209,6 +219,16 @@ export function scheduledReport(state, rule, stamp) {
         time,
         billed: billed.has(id),
       })),
+      returned:
+        r.category === 'all'
+          ? scoped.entries
+              .filter(debt)
+              .flatMap((e) =>
+                (e.payments || [])
+                  .filter((p) => p.date >= r.scope.from && p.date <= r.scope.to)
+                  .map(({ date, cents }) => ({ title: e.title, date, cents, category: 'debt' })),
+              )
+          : [],
       repaid:
         r.category === 'all'
           ? scoped.entries
