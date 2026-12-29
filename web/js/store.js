@@ -113,6 +113,10 @@ async function request(path, data = {}, token = record.token) {
 }
 export const marketHistory = (market, symbol, year) =>
   request('market', { history: { market, symbol, year } }, '');
+export async function marketReference(assets, compareAt) {
+  const { prices } = await request('market', { assets, compareAt }, '');
+  return supplementQuotes(assets, compareAt, prices);
+}
 export const marketCatalog = (market) => request('market', { catalog: market }, '');
 export async function marketQuotes(assets, at, refresh = false) {
   const { prices } = await request('market', { assets, at, refresh }, '');

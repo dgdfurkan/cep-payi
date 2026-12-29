@@ -21,7 +21,7 @@ const server = createServer(async (req, res) => {
     if (req.url === '/api/market' && process.argv.includes('--invest')) {
       let body = '';
       for await (const chunk of req) body += chunk;
-      const { assets, catalog, history } = JSON.parse(body),
+      const { assets, catalog, history, compareAt } = JSON.parse(body),
         prices = {};
       if (catalog) {
         res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -48,6 +48,29 @@ const server = createServer(async (req, res) => {
         USD: 42,
         EUR: 50,
       };
+      if (compareAt) {
+        const days = (Date.parse('2027-01-05T18:42:00+03:00') - compareAt) / 86400000;
+        assert.ok([1, 7, 31].includes(days));
+        const reference = {
+          THYAO: days === 1 ? 300 : 340,
+          AAPL: 175,
+          USD: 40,
+          GRA: 5000,
+          CEYREKALTIN: 8250,
+        };
+        for (const a of assets) {
+          if (days === 31 && a.symbol === 'GRA') continue;
+          prices[a.market + ':' + a.symbol] = {
+            price: reference[a.symbol],
+            at: compareAt - 60000,
+            source: 'Örnek Dönem',
+          };
+        }
+        await new Promise((ok) => setTimeout(ok, days === 7 ? 820 : 60));
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ prices }));
+        return;
+      }
       if (history) {
         assert.deepEqual(Object.keys(history).sort(), ['market', 'symbol', 'year']);
         const { market, symbol, year } = history;

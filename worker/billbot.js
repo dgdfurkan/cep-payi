@@ -19,6 +19,7 @@ import {
   paidPatch,
   freshTitle,
 } from '../web/js/bills.js';
+import { partOf } from '../web/js/contract.js';
 import { parseReport } from '../web/js/parse.js';
 import { parseBill, parseWhen } from '../web/js/billtext.js';
 import { localTime } from '../web/js/repeat.js';
@@ -50,6 +51,9 @@ export function billCard(b, key, ts, menu = false) {
   const text = [
     '<b>' + escape(installmentTitle(b, key)) + '</b>',
     span(b, key) + price(periodOf(b, key)),
+    billSpan(b, key).original
+      ? '<i>Önceki Vade · ' + spanText(billSpan(b, key).original, billSpan(b, key).original) + '</i>'
+      : '',
     until ? 'Ertelendi · ' + whenText(until, ts) : '',
     nextLine(future, ts),
     menu ? '\n<i>Süreye dokun veya sohbete “45 dk”, “3 saat” ya da “1 gün” yaz.</i>' : '',
@@ -192,8 +196,8 @@ export class BillBot {
       if (
         o?.bill === id &&
         (!b ||
-          (name === 'billMenu'
-            ? !pending(b, o.period)
+          (name === 'billMenu' || o.firstFee
+            ? !pending(b, o.period) || (o.firstFee && b.plan?.fee?.initialFee !== o.firstFee)
             : b.periods[o.period]?.status !== 'done' || b.periods[o.period]?.cents))
       )
         db.del(name);
@@ -317,10 +321,28 @@ export class BillBot {
       id,
       key,
     )[0];
-    if (!b || !/^20\d\d-\d\d-0[12]$/.test(key) || !isCycle(b, key)) return 'Bu fatura artık yok.';
+    if (!b || !/^20\d\d-\d\d-0[1-5]$/.test(key) || !isCycle(b, key)) return 'Bu fatura artık yok.';
     if (!pending(b, key)) return 'Bu dönem zaten tamamlandı.';
     if (!m) return 'En son hatırlatmayı kullan.';
     if (action === 'bd') {
+      if (b.plan && partOf(key) === 'firstFee') {
+        if (now(ts).date < b.plan.signed) return 'Ödeme tarihi sözleşme tarihinden önce olamaz.';
+        const previous = db.get('billAmount');
+        if (previous?.bill === id && previous.period === key && ts - previous.at < 15 * minute)
+          return 'Ödediğin tutarı sohbete yaz.';
+        const firstFee = b.plan.fee.initialFee;
+        db.put('billAmount', { bill: id, period: key, at: ts, firstFee });
+        db.enqueue({
+          text:
+            '<b>' +
+            escape(installmentTitle(b, key)) +
+            '</b>\nPlanlanan Tutar · ' +
+            money(firstFee) +
+            '\n\nÖdediğin tutarı yaz. Kısmi ödemede kalan tutarı bu taksitin bakiyesi olarak göstereceğim.\n\n<i>Vazgeçmek için /atla yaz.</i>',
+          amount: { bill: id, period: key },
+        });
+        return 'Ödenen tutarı gir.';
+      }
       db.write(operation('period', { id, key, patch: paidPatch('done', now(ts)) }));
       const p = this.one(id).periods[key];
       if (!p.cents) {
@@ -377,7 +399,11 @@ export class BillBot {
     const amount = db.get('billAmount');
     if (q === 'atla' && amount) {
       db.del('billAmount');
-      send('Ödeme kaydı korundu. Tutarı daha sonra ekleyebilirsin.');
+      send(
+        amount.firstFee
+          ? 'Ödeme kaydedilmedi. Taksit bekleyen ödemelerde kaldı.'
+          : 'Ödeme kaydı korundu. Tutarı daha sonra ekleyebilirsin.',
+      );
       return true;
     }
     if (text.startsWith('/')) return false;
@@ -390,7 +416,44 @@ export class BillBot {
           menu &&
           ts - menu.at < 15 * minute &&
           db.run("SELECT * FROM bill_msgs WHERE kind='r' AND mid=?", menu.mid)[0]);
-    if (amount && !direct) {
+    if (
+      amount?.firstFee &&
+      (!direct || (direct.bill === amount.bill && direct.period === amount.period))
+    ) {
+      const cents = parseMoney(text);
+      const b = this.one(amount.bill);
+      if (
+        ts - amount.at >= 15 * minute ||
+        !pending(b, amount.period) ||
+        b.plan?.fee?.initialFee !== amount.firstFee
+      ) {
+        db.del('billAmount');
+        if (cents) {
+          send('Ödeme isteğinin süresi doldu veya taksit değişti. Güncel hatırlatmadan tekrar dene.');
+          return true;
+        }
+      } else if (cents || /^\s*[\d.,]+\s*(?:TL|₺)?\s*$/i.test(text)) {
+        if (!cents || cents > amount.firstFee) {
+          send(
+            'Ödediğin tutar sıfırdan büyük olmalı ve ' + money(amount.firstFee) + ' tutarını aşmamalı.',
+          );
+          return true;
+        }
+        const patch = { ...paidPatch('done', now(amount.at)), cents };
+        db.write(operation('period', { id: b.id, key: amount.period, patch }));
+        db.del('billAmount');
+        const rest = amount.firstFee - cents;
+        send(
+          '<b>' +
+            escape(installmentTitle(b, amount.period)) +
+            '</b>\n\nÖdenen Tutar · ' +
+            money(cents) +
+            (rest ? '\nKalan Tutar · ' + money(rest) : '\nTaksitin tamamı ödendi.'),
+        );
+        return true;
+      }
+    }
+    if (amount && !amount.firstFee && !direct) {
       const b = this.one(amount.bill),
         p = b?.periods[amount.period],
         cents = parseMoney(text);

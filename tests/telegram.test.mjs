@@ -863,6 +863,7 @@ test('Seans saatinde tek Telegram PDF dosyası oluşturulur ve sonraki işlem g�
       instrumentType: 'EQUITY',
       regularMarketTime: Math.floor(at / 1000) - 600,
       regularMarketPrice: 140,
+      regularMarketOpen: 130,
     };
     return Response.json({ spark: { result: [{ symbol: 'THYAO.IS', response: [{ meta }] }] } });
   });
@@ -897,7 +898,9 @@ test('Seans saatinde tek Telegram PDF dosyası oluşturulur ve sonraki işlem g�
   assert.equal(jobs(db).length, 0);
   assert.equal(sent[0].get('document').type, 'application/pdf');
   assert.match(sent[0].get('caption'), /Açılış/);
-  assert.match(sent[0].get('caption'), /240,00 TL/);
+  assert.match(sent[0].get('caption'), /120,00 TL/);
+  assert.match(sent[0].get('caption'), /\+%7,69/);
+  assert.doesNotMatch(sent[0].get('caption'), /240,00 TL/);
   assert.equal(db.get('quote:bist:THYAO').price, 140);
   assert.equal(db.nextEvent(), due + 86400000);
 });

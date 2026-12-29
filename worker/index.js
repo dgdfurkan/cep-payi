@@ -4,6 +4,7 @@ import font from '../web/fonts/font-700.ttf';
 import { reportPdf } from './pdf.js';
 import { pngChart } from './raster.js';
 import { deliver, privateUpdate, tg, transcribe } from './telegram.js';
+import { references } from './reference.js';
 import { marketHistory } from './history.js';
 import { catalog } from './listings.js';
 import { pricesFor, sessionSummary } from './market.js';
@@ -56,7 +57,7 @@ async function route(req, env) {
   const url = new URL(req.url);
   const path = url.pathname;
   if (path === '/health')
-    return json({ service: 'cep-payi', version: '0.14.0', telegram: ready(env), voice: !!env.AI });
+    return json({ service: 'cep-payi', version: '0.15.0', telegram: ready(env), voice: !!env.AI });
   if (!path.startsWith('/api/') && path !== '/telegram/webhook') return env.ASSETS.fetch(req);
   if (req.method !== 'POST') return json({ error: 'Bu istek desteklenmiyor.' }, 405);
   const quick = path === '/api/quick';
@@ -99,6 +100,7 @@ async function route(req, env) {
       if (raw.length > 2200) return json({}, 413);
       const data = JSON.parse(raw);
       if (data?.catalog) return json(await catalog(data.catalog));
+      if (data?.compareAt != null) return json(await references(data));
       if (data?.history) return json({ history: await marketHistory(data.history) });
       return json(await pricesFor(data));
     } catch {

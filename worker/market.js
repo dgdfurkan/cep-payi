@@ -7,10 +7,17 @@ import {
   instrument,
   positions,
 } from '../web/js/invest.js';
-import { nextSession } from '../web/js/sessions.js';
 import { now, validDate } from '../web/js/domain.js';
 import { coinQuote } from '../web/js/coinquotes.js';
-import { portfolioData, reportCaption, inScope } from './invest-report.js';
+import {
+  portfolioData,
+  reportCaption,
+  inScope,
+  hasOpening,
+  hasClosing,
+  sessionWindow,
+  exchangeDay,
+} from './invest-report.js';
 
 const positive = (n) => Number.isFinite(n) && n > 0;
 async function read(url, ttl, refresh = false) {
@@ -65,7 +72,9 @@ export function mynetQuote(html, code) {
     ].indexOf(card[3]) + 1;
   const date = [card[4], String(month).padStart(2, '0'), card[2].padStart(2, '0')].join('-');
   if (!month || !validDate(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(card[5])) return;
+  const open = Number(html.match(/Açılış Fiyatı<\/span>\s*<span>\s*(\d+(?:\.\d+)?)\s*<\/span>/i)?.[1]);
   return {
+    ...(positive(open) ? { open, openDate: date } : {}),
     price: priceFromText(value),
     at: Date.parse(date + 'T' + card[5] + ':00+03:00'),
     name: code === 'ALTINS1' ? 'Darphane Altın Sertifikası' : title.split('(')[0].trim(),
@@ -128,16 +137,23 @@ export function stockQuote(asset, result) {
     }
     return;
   }
-  const day = new Date(at).toISOString().slice(0, 10);
+  const day = exchangeDay(asset.market, at);
+  // Günlük mumun açılışını yalnızca aynı işlem günü için kullan.
+  const opens = result.indicators?.quote?.[0]?.open;
+  let open = meta.regularMarketOpen;
+  if (!positive(open) && Array.isArray(opens)) {
+    for (let i = points.length - 1; i >= 0; i--) {
+      const stamp = points[i] * 1000;
+      if (positive(stamp) && positive(opens[i]) && exchangeDay(asset.market, stamp) === day) {
+        open = Number(opens[i].toFixed(4));
+        break;
+      }
+    }
+  }
   let previous;
   for (let i = points.length - 1; i >= 0; i--) {
     const stamp = points[i] * 1000;
-    if (
-      stamp > 0 &&
-      stamp < at &&
-      positive(values[i]) &&
-      new Date(stamp).toISOString().slice(0, 10) < day
-    ) {
+    if (stamp > 0 && stamp < at && positive(values[i]) && exchangeDay(asset.market, stamp) < day) {
       previous = Number(values[i].toFixed(6));
       break;
     }
@@ -147,6 +163,7 @@ export function stockQuote(asset, result) {
     price,
     at,
     source: 'Yahoo Finance',
+    ...(positive(open) ? { open, openDate: day } : {}),
     ...change(price, previous),
   };
 }
@@ -412,7 +429,12 @@ function newer(a, b) {
   if (!validPrice(b)) return a;
   return !validPrice(a) || b.at > a.at || (b.at === a.at && a.daily && !b.daily) ? b : a;
 }
-export async function pricesFor({ assets, at, refresh }, max = 12, activeMarket = '') {
+export async function pricesFor(
+  { assets, at, refresh },
+  max = 12,
+  activeMarket = '',
+  previousOpenings = {},
+) {
   // Elle yenileme ve zamanlanmış raporlar en yeni fiyatı ister.
   const fresh = refresh === true && at == null;
   const get = (url, ttl) => read(url, ttl, fresh);
@@ -428,10 +450,24 @@ export async function pricesFor({ assets, at, refresh }, max = 12, activeMarket 
   if (at && requests.size > 2) throw Error('Tek bir işlem tarihi seç.');
   let rates, links;
   const ts = Date.now();
-  const opened = ['bist', 'us'].includes(activeMarket)
-    ? nextSession(activeMarket + '-open', ts - 11 * 3600000)
-    : Infinity;
-  const unavailable = (q) => !validPrice(q) || q.daily || (opened <= ts && q.at < opened);
+  const [active, phase] = activeMarket.split('-');
+  const window = ['bist', 'us'].includes(active) ? sessionWindow(active, ts) : null;
+  const requireOpen = !!window && !!phase && ts >= window.open;
+  const missingPrice = (q) =>
+    !validPrice(q) || q.daily || (window && ts >= window.open && q.at < window.open - 300000);
+  const unavailable = (q) =>
+    missingPrice(q) ||
+    (requireOpen &&
+      (!hasOpening(q, active, window.date) ||
+        (phase === 'close' && ts >= window.close && !hasClosing(q, active, window))));
+  function best(a, b) {
+    const q = newer(a, b);
+    if (!requireOpen || !validPrice(q) || hasOpening(q, active, window.date)) return q;
+    const source = q === a ? b : a;
+    if (hasOpening(source, active, window.date) && exchangeDay(active, q.at) === window.date)
+      return { ...q, open: source.open, openDate: window.date };
+    return q;
+  }
   const prices = {};
   const stocks = [...requests.values()].filter(
     (a) => ['us', 'bist'].includes(a.market) && !certificate(a),
@@ -441,10 +477,20 @@ export async function pricesFor({ assets, at, refresh }, max = 12, activeMarket 
   await pool(
     [...requests].map(([key, item]) => async () => {
       const { market, symbol } = item;
+      if (
+        requireOpen &&
+        market === active &&
+        prices[key] &&
+        !hasOpening(prices[key], active, window.date) &&
+        hasOpening(previousOpenings[key], active, window.date) &&
+        exchangeDay(active, prices[key].at) === window.date
+      ) {
+        prices[key] = { ...prices[key], open: previousOpenings[key].open, openDate: window.date };
+      }
       if (prices[key] && (!['us', 'bist'].includes(market) || !unavailable(prices[key]))) return;
       let q;
       if (market === 'bist' || market === 'us') {
-        q = newer(prices[key], await stock(item, at, fresh));
+        q = best(prices[key], await stock(item, at, fresh));
         if (!at && !certificate(item) && unavailable(q)) {
           const data = await get(
             'https://query2.finance.yahoo.com/v8/finance/chart/' +
@@ -452,11 +498,11 @@ export async function pricesFor({ assets, at, refresh }, max = 12, activeMarket 
               '?range=5d&interval=1d',
             60,
           );
-          q = newer(q, stockQuote(item, data?.chart?.result?.[0]));
+          q = best(q, stockQuote(item, data?.chart?.result?.[0]));
           if (market === 'bist' && unavailable(q)) {
             links ??= mynetPage('', fresh).then(listingLinks);
             const path = (await links).get(symbol);
-            if (path) q = newer(q, mynetQuote(await mynetPage(path, fresh), symbol));
+            if (path) q = best(q, mynetQuote(await mynetPage(path, fresh), symbol));
           }
         }
       } else if (cryptoMarket(market)) q = await coinQuote(item, at, get);
@@ -479,15 +525,19 @@ export async function sessionSummary(state, key, store) {
   const holdings = positions(state.investments).filter((r) => inScope(r, market));
   if (!holdings.length) return { text: 'Bu piyasada açık pozisyonun yok.' };
   const assets = withRates(holdings);
+  const priorQuotes = Object.fromEntries(
+    assets.map((a) => [assetKey(a), store?.get('quote:' + assetKey(a))]),
+  );
   const { prices } = await pricesFor(
     { assets, refresh: true },
     Math.max(13, assets.length),
-    key.includes('-') ? market : '',
+    key.includes('-') ? key : '',
+    priorQuotes,
   );
   for (const a of assets) {
     const id = assetKey(a),
       cacheKey = 'quote:' + id,
-      prior = store?.get(cacheKey);
+      prior = priorQuotes[id];
     if (
       validPrice(prior) &&
       prior.at > Date.now() - (prior.referenceOnly ? 600000 : 7 * 86400000) &&

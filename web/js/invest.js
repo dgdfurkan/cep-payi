@@ -303,7 +303,13 @@ export function orderPositions(rows, field, direction) {
   const compareNames = (a, b) =>
     assetName(a).localeCompare(assetName(b), 'tr') || a.key.localeCompare(b.key, 'tr');
   const measure = (r) =>
-    field === 'gain' ? (r.quantity ? r.gain : r.realized) : field === 'pct' ? r.pct : r.value;
+    field === 'gain'
+      ? r.quantity || 'base' in r
+        ? r.gain
+        : r.realized
+      : field === 'pct'
+        ? r.pct
+        : r.value;
   return [...rows].sort((a, b) => {
     if (field === 'name') return sign * compareNames(a, b);
     const x = measure(a),

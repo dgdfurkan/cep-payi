@@ -111,6 +111,7 @@ export function openInvestmentPlans(commit) {
  ${instant('all', 'Tüm Portföyü Şimdi Gönder')}</div>
  ${connection().paired ? '' : '<p class="ir-note">Raporları alabilmek için Ayarlar’dan Telegram’ı bağla.</p>'}
  <p class="ir-schedule"></p>
+ <p>Borsa İstanbul ve ABD seans raporlarında değişim, günün açılışından son fiyata veya kapanışa kadar hesaplanır. Anlık portföy raporunda alış maliyetin esas alınır.</p>
  ${groups}
  <p>Yalnızca açık pozisyonun bulunan piyasalar için rapor gönderilir. Gönderim saatleri İstanbul saatine göre gösterilir. ABD seanslarında New York saati esas alınır. Yarım günlerde seans kapandıktan sonraya denk gelen öğle raporu gönderilmez.</p>
  <p>Borsa İstanbul, altın, döviz ve kripto para raporlarında Türkiye’deki işlem günleri, ABD hisselerinde ABD borsa takvimi kullanılır. Tatil takvimleri Türkiye için 2027, ABD için 2028 sonuna kadar kayıtlıdır.</p>

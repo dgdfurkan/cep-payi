@@ -18,7 +18,8 @@ import {
   remindersOf,
   SPECIAL,
 } from '../web/js/domain.js';
-import { installmentTitle } from '../web/js/bills.js';
+import { installmentTitle, billSpan } from '../web/js/bills.js';
+import { categoryCaption } from '../web/js/parse.js';
 import { statement } from '../web/js/statement.js';
 import { snapshot } from '../web/js/repeat.js';
 
@@ -52,7 +53,7 @@ export function summary(state, e, heading = '') {
   if (e.category === 'income')
     return [
       heading,
-      '💰 <b>' + escape(entryTitle(e.title)) + ' · +' + money(e.cents) + '</b>',
+      '<b>' + escape(entryTitle(e.title)) + ' · +' + money(e.cents) + '</b>',
       'Gelir · ' + fmtDate(e.date) + ' · ' + e.time,
       'Dönem Geliri · ' + money(sum(select(state, e.date, 'month', 'income'))),
     ]
@@ -61,8 +62,8 @@ export function summary(state, e, heading = '') {
   const c = cats(state.prefs)[e.category];
   const lines = [
     heading,
-    c[3] + ' <b>' + escape(entryTitle(e.title)) + ' · ' + money(e.cents) + '</b>',
-    escape(c[0]) + ' · ' + fmtDate(e.date) + ' · ' + e.time,
+    '<b>' + escape(entryTitle(e.title)) + ' · ' + money(e.cents) + '</b>',
+    escape(categoryCaption(e.title, e.category, state.prefs)) + ' · ' + fmtDate(e.date) + ' · ' + e.time,
   ].filter(Boolean);
   const amounts = available(state, e.date, e.category);
   for (const scope of ['all', e.category]) {
@@ -79,11 +80,10 @@ export function draftView(state, e) {
       (debt(e)
         ? '<b>Borç Taslağı</b>\n\n'
         : loan(e)
-          ? '<b>Alacak Taslağı</b>\n\n🤝'
+          ? '<b>Alacak Taslağı</b>\n\n'
           : e.category === 'income'
-            ? '<b>Gelir Taslağı</b>\n\n💰'
-            : '<b>Harcama Taslağı</b>\n\n' + cats(state.prefs)[e.category][3]) +
-      ' ' +
+            ? '<b>Gelir Taslağı</b>\n\n'
+            : '<b>Harcama Taslağı</b>\n\n') +
       escape(entryTitle(e.title)) +
       ' · <b>' +
       money(e.cents) +
@@ -205,7 +205,7 @@ export function scheduledReport(state, rule, stamp) {
       days: r.days.map(({ date, end, cents, bills }) => ({ date, end, cents, bills })),
       paid: r.paid.map(({ paidOn, key, cents, tracked, b }) => ({
         paidOn,
-        key,
+        key: b.plan ? billSpan(b, key).start : key,
         cents,
         tracked,
         title: installmentTitle(b, key),

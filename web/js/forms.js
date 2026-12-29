@@ -6,7 +6,7 @@ import { openBill } from './billsview.js';
 import { parseBill } from './billtext.js';
 import { billText } from './bills.js';
 import { spokenExpense, SpokenError } from './spoken.js';
-import { parseExpense, categoryOf, itemDetail } from './parse.js';
+import { parseExpense, categoryOf, itemDetail, suggestedCategory } from './parse.js';
 import {
   entryTitle,
   amountInput,
@@ -141,7 +141,7 @@ export function newCategory(done, existing) {
   <div class="symbol-grid">${Object.entries(SYMBOLS)
     .map(
       ([key, [name]]) =>
-        `<button type="button" data-symbol="${key}" aria-label="${name}">${icon(key)}</button>`,
+        `<button type="button" data-symbol="${key}" style="--mark:${COLORS[SYMBOLS[key][3]]}" aria-label="${name}" title="${name}">${icon(key)}</button>`,
     )
     .join('')}</div>
   <div class="color-grid">${COLORS.map((v, i) => `<button type="button" data-swatch="${v}" aria-label="${['Turkuaz', 'Yeşil', 'Mavi', 'Mor', 'Pembe', 'Kırmızı', 'Turuncu', 'Kahverengi', 'Gri'][i]}" style="--dot:${v}">${icon('check')}</button>`).join('')}</div>`,
@@ -238,6 +238,7 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
  <label class="field amount">${fieldName('wallet', 'Tutar')}<input aria-label="Tutar" inputmode="decimal" enterkeyhint="done" maxlength="16" placeholder="0,00" value="${amountInput(initial.cents)}"><b>TL</b></label>
  <label class="field">${icon('notes', 'entry-label')}<input class="title" maxlength="64" value="${esc(entryTitle(initial.title))}"></label>
  <button class="field category-field"></button>
+ <button type="button" class="field category-suggestion" hidden></button>
  </div>
  <div class="sources">${['Maaş', 'Ek İş', 'Prim', 'Kira'].map((x) => `<button class="pill-btn" data-source="${x}">${x}</button>`).join('')}</div>
  <div class="temporal when"><label>${icon('cal')}${picker(initial.date)}</label>
@@ -300,6 +301,25 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
     find('.reminder').hidden = !expanded('reminder');
   }
   function paintCategory() {
+    const suggest = find('.category-suggestion');
+    suggest.hidden = true;
+    if (
+      mode === 'expense' &&
+      code === 'uncategorized' &&
+      entry?.category === 'uncategorized' &&
+      !pickedCategory
+    ) {
+      const guess = suggestedCategory(name.value, model().prefs);
+      if (guess !== 'uncategorized') {
+        suggest.hidden = false;
+        suggest.innerHTML =
+          tile(guess, name.value) +
+          '<span>Öneri · ' +
+          esc(label(model().prefs, guess)) +
+          '</span><b>Uygula</b>';
+        suggest.onclick = () => pick(guess);
+      }
+    }
     const parent = label(model().prefs, code);
     const detail = itemDetail(name.value, code)?.detail;
     const text = detail && parent !== detail ? parent + ' · ' + detail : parent;
@@ -361,14 +381,14 @@ export function compose({ entry, day, category, dictate = false, onSave, kind = 
         el.scrollIntoView({ block: 'nearest' });
       }
     };
-  find('.category-field').onclick = () =>
-    chooseCategory(code, (k) => {
-      pickedCategory = true;
-      manual = true;
-      fixed = true;
-      code = k;
-      paint();
-    });
+  function pick(k) {
+    pickedCategory = true;
+    manual = true;
+    fixed = true;
+    code = k;
+    paint();
+  }
+  find('.category-field').onclick = () => chooseCategory(code, pick);
   name.oninput = () => {
     if (mode !== 'expense') return;
     if (!manual) code = categoryOf(name.value, model().prefs);

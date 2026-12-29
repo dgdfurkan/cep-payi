@@ -1,9 +1,12 @@
 import { entryTitle, add, cats, cleanText, fold, now, parseMoney, label, remembered } from './domain.js';
-import { classify, merchantName } from './classify.js';
+import { classify, merchantName, customMatch } from './classify.js';
 
 const markers = new Set([
   'kategori',
   'kategorim',
+  'kategorisinin',
+  'kategorimi',
+  'kategorimizi',
   'kategorisi',
   'kategoriyi',
   'kategorisini',
@@ -16,7 +19,31 @@ const markers = new Set([
   'etiket',
 ]);
 const afterName = new Set(['kategorisine', 'kategorisinde', 'kategorisiyle', 'kategorisinden']);
-const aliases = { fatura: 'fatura', abonelik: 'abonelik', ulastirma: 'ulasim' };
+// Hesapta aynı adla bir kategori varsa onun kimliği önceliklidir.
+const aliases = {
+  market: ['gida', 'gida alisverisi', 'semt pazari', 'pazar', 'mutfak', 'market alisverisi', 'bakkal'],
+  yemek: ['yeme icme', 'yemekler', 'restoran', 'disarida yemek', 'yemek siparisi', 'lokanta', 'yiyecek'],
+  kahve: ['icecek', 'kafe', 'cafe', 'cay kahve', 'kahve ve cay'],
+  giyim: ['kiyafet', 'kiyafetler', 'ayakkabi', 'dis giyim', 'giyim kusam', 'tekstil'],
+  ulasim: [
+    'ulastirma',
+    'toplu tasima',
+    'otopark',
+    'araba',
+    'arac',
+    'yakit',
+    'akaryakit',
+    'benzin',
+    'taksi',
+    'ulasim giderleri',
+  ],
+  egitim: ['kitap', 'kitaplar', 'kirtasiye', 'okul', 'kurs'],
+  fatura: ['fatura', 'telefon', 'elektrik', 'dogal gaz', 'internet'],
+  abonelik: ['abonelik', 'dijital abonelik', 'dijital abonelikler', 'uyelik'],
+  saglik: ['ilac', 'eczane', 'hastane', 'doktor'],
+  eglence: ['oyun', 'sinema', 'etkinlik', 'sosyal aktivite'],
+  ev: ['kira', 'konut', 'aidat', 'ev giderleri'],
+};
 export function extractCategory(words, prefs) {
   const keys = words.map(fold);
   const index = keys.findIndex((w) => markers.has(w) || afterName.has(w));
@@ -26,12 +53,23 @@ export function extractCategory(words, prefs) {
     return { words };
   }
   const names = Object.entries(cats(prefs)).map(([id, c]) => [id, fold(c[0]).split(' ')]);
-  for (const [name, id] of Object.entries(aliases)) names.push([id, [name]]);
+  for (const [id, group] of Object.entries(aliases))
+    for (const name of group) names.push([id, name.split(' ')]);
   names.sort((a, b) => b[1].length - a[1].length);
   let start = index,
     end = index + 1;
   while (['olarak', 'da', 'de', 'ise', 'adi', 'su'].includes(keys[end])) end++;
-  const match = (pos, tokens) => pos >= 0 && tokens.every((w, j) => keys[pos + j] === w);
+  const match = (pos, tokens) =>
+    pos >= 0 &&
+    tokens.every((w, j) => {
+      const token = keys[pos + j];
+      if (token === w) return true;
+      return (
+        j === tokens.length - 1 &&
+        token?.startsWith(w) &&
+        /^(?:y?[ae]|[dt][ae]|(?:si|su)?n[ae])$/.test(token.slice(w.length))
+      );
+    });
   for (const backwards of afterName.has(keys[index]) ? [true, false] : [false, true]) {
     for (const [key, tokens] of names) {
       if (!match(backwards ? start - tokens.length : end, tokens)) continue;
@@ -57,28 +95,34 @@ export function categoryOf(s, prefs) {
   const saved = remembered(s, prefs);
   if (saved) return saved;
   const x = fold(s);
-  const custom = Object.entries(prefs.custom || {}).sort((a, b) => b[1][0].length - a[1][0].length);
   const direct = Object.entries(cats(prefs)).find(([, v]) => fold(v[0]) === x);
   if (direct) return direct[0];
-  const match = custom.find(
-    ([, v]) =>
-      (' ' + x + ' ').includes(' ' + fold(v[0]) + ' ') &&
-      !(fold(v[0]) === 'aile' && /\baile yemegi\b/.test(x)),
-  );
-  if (match) return match[0];
+  const custom = Object.entries(prefs.custom || {})
+    .map(([id, v]) => [id, fold(v[0])])
+    .sort((a, b) => b[1].length - a[1].length);
   const guess = classify(x);
-  if (guess) return guess.category;
-  if (/\b(?:esime|esim|aileme|ailem|anneme|babama|cocuguma|harclik)\b/.test(x)) {
-    const family = custom.filter(([, v]) => /^(?:aile|aile destegi)$/.test(fold(v[0])));
-    if (family.length === 1) return family[0][0];
-  }
-  return 'diger';
+  const match = customMatch(x, custom, guess);
+  if (match) return match;
+  return guess?.category || 'diger';
+}
+// "Diğer" altında tanınan bir ayrıntı ile hiç ipucu bulunamayan işlemi ayır.
+export function suggestedCategory(title, prefs) {
+  const category = categoryOf(title, prefs);
+  return category === 'diger' && !remembered(title, prefs) && !itemDetail(title, category)
+    ? 'uncategorized'
+    : category;
 }
 // İşlem ayrıntısını başlıktan türetir. Elle seçilen kategori ve özel simgeler korunur.
 export function itemDetail(title, category) {
   if (!title || !category || category === 'uncategorized') return null;
   const item = classify(fold(title));
   return item?.category === category ? item : null;
+}
+
+export function categoryCaption(title, category, prefs) {
+  const name = label(prefs, category);
+  const detail = category === 'diger' && itemDetail(title, category)?.detail;
+  return detail ? name + ' · ' + detail : name;
 }
 
 const units = { sifir: 0, bir: 1, iki: 2, uc: 3, dort: 4, bes: 5, alti: 6, yedi: 7, sekiz: 8, dokuz: 9 };
@@ -136,8 +180,12 @@ const currencies = [
   'tllik',
   'tlluk',
   'liram',
+  'liralikti',
+  'liraydi',
+  'liradir',
+  'tlmi',
+  'tlm',
   'tlilik',
-  'turk',
   'kurus',
   'kurusa',
 ];
@@ -192,6 +240,10 @@ function cleanName(raw, prefs) {
 // Birden fazla olası tutarda kullanıcıdan açık bir değer ister.
 export function parseExpense(text, prefs, at = now(), selectedDate = at.date) {
   const source = cleanText(text)
+    .replace(
+      /(?:^|\s)a[ -]*(?:1\s+0\s+1|bir\s+s[ıi]f[ıi]r\s+bir|y[uü]zbir)(?=$|\s|['’.,;!?]|[dt][ae]n?\b)/giu,
+      ' A101',
+    )
     .replace(/(^|\s)[Şş]u(?=\s|$)/gu, ' ')
     .replace(/(?:^|\s)a[\s-]*(?:101|y[uü]z\s+bir)(?=$|\s|['’.,;!?]|[dt][ae]n?\b)/giu, ' A101')
     .replace(/(?:^|\s)b\s*[.]\s*[İiIı]\s*[.]\s*m[.]?(?=\s|['’]|$)/giu, ' BİM')
@@ -203,7 +255,7 @@ export function parseExpense(text, prefs, at = now(), selectedDate = at.date) {
     .replace(/[,!?;.](?=\s|$)/g, '')
     .replace(/\s+/g, ' ')
     .trim();
-  const { words, category: specified } = extractCategory(source.split(' '), prefs);
+  const { words, category: specified, unmatched } = extractCategory(source.split(' '), prefs);
   const tokens = words.map(fold),
     amounts = [],
     name = [];
@@ -229,7 +281,8 @@ export function parseExpense(text, prefs, at = now(), selectedDate = at.date) {
     if (
       !w ||
       currencies.includes(w) ||
-      /^(harcadim|odedim|verdim|aldim|yaptim|tuttu|yaz|ekle|kaydet|harcama|harcamasi|icin|para|bugunku|alisveris|alisverisi|alisverisine|aldik|odemesi|tutarinda|ben|biraz|satin|olsun|sectim|sec|yaptik|odedik|harcadik|alisverisimi|alisverisim|alisverisinde|alisverisinden|alisverisini|verildi)$/.test(
+      (w === 'turk' && tokens[i + 1]?.startsWith('lira')) ||
+      /^(harcadim|odedim|verdim|aldim|yaptim|tuttu|yaz|ekle|kaydet|harcama|harcamasi|icin|para|bugunku|alisveris|alisverisi|alisverisine|aldik|odemesi|tutarinda|ben|biraz|satin|olsun|sectim|sec|yaptik|odedik|harcadik|alisverisimi|alisverisim|alisverisinde|alisverisinden|alisverisini|verildi|harciyorum|harcamisiz|vermisim|aldigim|odeme|odemeyi|harcamayi|harcamami|tutarinda|odememe|lutfen|gittim|harcamalarima|gidip|butceme|satin)$/.test(
         w,
       )
     )
@@ -305,6 +358,15 @@ export function parseExpense(text, prefs, at = now(), selectedDate = at.date) {
           'paket',
           'porsiyon',
           'kisiydik',
+          'sise',
+          'kutu',
+          'kase',
+          'kavanoz',
+          'dilim',
+          'poset',
+          'takim',
+          'metrelik',
+          'aylik',
         ].includes(tokens[i + 1]) ||
         (/^(?:kitap|kahve|cay|mont|bilet|kisi|ekmek|tisort|corap)$/.test(tokens[i + 1]) &&
           (tokens.slice(i + 2).some((t) => isWord(t) || /^\d/.test(t)) ||
@@ -354,15 +416,10 @@ export function parseExpense(text, prefs, at = now(), selectedDate = at.date) {
     ).join(' '),
     prefs,
   );
+  const category = unmatched ? suggestedCategory(title, prefs) : (specified ?? categoryOf(title, prefs));
   return {
-    title: entryTitle(title || (specified && !hint && !isLoan ? label(prefs, specified) : '')),
-    category: isDebt
-      ? 'debt'
-      : isLoan
-        ? 'loan'
-        : hint
-          ? 'income'
-          : (specified ?? categoryOf(title, prefs)),
+    title: entryTitle(title || (specified && !hint && !isLoan ? label(prefs, category) : '')),
+    category: isDebt ? 'debt' : isLoan ? 'loan' : hint ? 'income' : category,
     cents: amounts.length === 1 ? amounts[0] : null,
     date,
     time: at.time,

@@ -33,6 +33,7 @@ import { parseBill } from './billtext.js';
 import { model, save, saveBatch, onRecord, connection, putPhoto, getPhoto, dropPhoto } from './store.js';
 import { icon, sinpasLogo } from './icons.js';
 import { $, esc, haptic, toast, sheet, confirmDanger } from './ui.js';
+import { partOf } from './contract.js';
 import { housing } from './housing.js';
 import { viewPhoto } from './viewer.js';
 import { editPhoto } from './crop.js';
@@ -198,7 +199,7 @@ function historyHTML(tb, month, t) {
     <div class="bt-nav"><button type="button" data-b="older" aria-label="Önceki aylar" ${tb.older ? '' : 'disabled'}>${icon('chevL')}</button><b>${a.slice(0, 4) === b.slice(0, 4) ? periodName(a) : monthYear(a)} - ${monthYear(b)}</b><button type="button" data-b="newer" aria-label="Sonraki aylar" ${tb.newer ? '' : 'disabled'}>${icon('chevR')}</button></div>
     <div class="bt-grid" style="--n:${tb.months.length}">
       <span></span>${tb.months.map((k, i) => `<button type="button" class="bt-h ${on(i)} ${k === cur ? 'cur' : ''}" data-b="month" data-m="${k}" aria-pressed="${i === at}" aria-label="${monthYear(k)}">${mon3(k)}</button>`).join('')}
-      ${tb.rows.map((r, n) => `<span class="bt-t">${tile(r.bill.type, 'sm')}<span>${esc(r.extra ? 'Ek Taksit' : shortTitle(r.bill.title))}</span></span>${r.cells.map((c, i) => `<button type="button" class="bt-c ${on(i)} ${n === tb.rows.length - 1 ? 'end' : ''}" data-b="month" data-m="${tb.months[i]}" ${c ? `aria-label="${esc(`${r.bill.title}, ${spanText(c.o.start, c.o.end)}, ${say(c)}`)}"` : 'tabindex="-1" aria-hidden="true"'}>${c ? mark(c.state) : '<i class="bt-m none"></i>'}</button>`).join('')}`).join('')}
+      ${tb.rows.map((r, n) => `<span class="bt-t">${tile(r.bill.type, 'sm')}<span>${esc(r.label || shortTitle(r.bill.title))}</span></span>${r.cells.map((c, i) => `<button type="button" class="bt-c ${on(i)} ${n === tb.rows.length - 1 ? 'end' : ''}" data-b="month" data-m="${tb.months[i]}" ${c ? `aria-label="${esc(`${installmentTitle(r.bill, c.o.key)}, ${spanText(c.o.start, c.o.end)}, ${say(c)}`)}"` : 'tabindex="-1" aria-hidden="true"'}>${c ? mark(c.state) : '<i class="bt-m none"></i>'}</button>`).join('')}`).join('')}
     </div>
     <div class="bt-key">${seen.map((st) => `<span>${mark(st)}${MARKS[st][1]}</span>`).join('')}</div></div>
     <div class="bt-dh"><b>${icon('cal')}${monthYear(month)}</b>${sum ? `<span>Toplam ${money(sum)}</span>` : ''}</div>
@@ -316,6 +317,7 @@ export function openBillList() {
       openBill({ id, origin });
     }
     if (b.dataset.b === 'pay') {
+      if (find(id)?.plan && partOf(origin) === 'firstFee') return openBill({ id, origin });
       haptic('success');
       await setPaid(id, origin, 'done');
     }

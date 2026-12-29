@@ -21,7 +21,14 @@ const sample = [
 const quotes = { 'binancetr:USDT': { price: 43.18, at: at - 60000, source: 'Örnek Kur' } };
 const trades = sample.map(([market, symbol, name, quantity, price, value, dayPct, fx]) => {
   const stamp = at - (market === 'bist' ? 15 : 1) * 60000;
-  quotes[market + ':' + symbol] = { price: value, source: 'Örnek Fiyat', dayPct, at: stamp };
+  const openingPrices = { THYAO: 315, ASELS: 325, TRALT: 42.9, TUPRS: 210, 'ALTIN.S1': 73.65 };
+  quotes[market + ':' + symbol] = {
+    price: value,
+    source: 'Örnek Fiyat',
+    dayPct,
+    at: stamp,
+    open: openingPrices[symbol],
+  };
   return trade(
     { market, symbol, name, quantity, price, date: '2026-10-05', fee: market === 'bist' ? 2.1 : 0, fx },
     undefined,
@@ -33,6 +40,7 @@ for (const [key, file] of [
   ['all', 'Portfoy'],
   ['bist-close', 'BIST-Kapanis'],
 ]) {
+  if (process.argv.includes('--session') && key === 'all') continue;
   const report = portfolioData(trades, quotes, key, at);
   report.example = true;
   const bytes = await reportPdf(report, wasm, font, fetch);

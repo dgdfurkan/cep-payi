@@ -44,11 +44,11 @@ test('Siri ürünü ve mağazayı tanır, kullanıcının söylediği kategoriye
   ])
     assert.deepEqual(parse(text), { ...at, title, category, cents }, text);
 });
-test('Tanınmayan kategori notta kalır ve otomatik kategori oluşturulmaz', () => {
+test('Tanınmayan kategori notta kalır, tanınan ayakkabı Giyim altında kaydedilir', () => {
   const text = 'Ayakkabı için 675 lira verdim. Kategorisi spor kıyafeti.';
   const e = parse(text);
   assert.equal(e.note, text);
-  assert.equal(e.category, 'uncategorized');
+  assert.equal(e.category, 'giyim');
   assert.equal(e.title, 'Ayakkabı');
   assert.equal(Object.keys(p.custom).length, 1);
 });

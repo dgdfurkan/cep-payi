@@ -3,7 +3,15 @@ import { logos, logoUrl, keepLogos, refreshLogo, retryMissingLogos } from './log
 import { chooseAsset, assetTitle, assetMark } from './assetpicker.js';
 import { openTrade } from './tradeform.js';
 import { icon } from './icons.js';
-import { model, marketQuotes, save, onRecord } from './store.js';
+import {
+  compareFrom,
+  comparePosition,
+  compareTotals,
+  windows,
+  localPrices,
+  recordSamples,
+} from './comparison.js';
+import { model, marketQuotes, marketReference, save, onRecord } from './store.js';
 import { choice, fieldName } from './controls.js';
 import { now, UID, short, money, learningKey, label } from './domain.js';
 import {
@@ -58,6 +66,8 @@ function cache(prices) {
     pending.delete(key);
     failedPrices.delete(key);
   }
+  recordSamples(quotes);
+  recordSamples(prices);
   Object.assign(quotes, prices);
   try {
     localStorage.setItem(cacheName, JSON.stringify(quotes));
@@ -187,6 +197,80 @@ function lastStamp(rows) {
   if (!times.length) return '';
   return 'En Eski Fiyat · ' + timestamp(Math.min(...times));
 }
+const viewKey = 'cep-payi-portfolio-window';
+function savedView() {
+  try {
+    const period = localStorage.getItem(viewKey);
+    if (Object.hasOwn(windows, period)) return period;
+  } catch {}
+  return 'cost';
+}
+function windowStrip(period) {
+  return `<div class="iv-switch iv-windows" role="group" aria-label="Varlıkların Getiri Dönemi">${Object.entries(
+    windows,
+  )
+    .map(
+      ([id, name]) =>
+        `<button type="button" data-window="${id}" aria-label="${name}" aria-pressed="${period === id}">${id === 'cost' ? 'Maliyet' : name.replace('Son ', '')}</button>`,
+    )
+    .join('')}</div>`;
+}
+function comparisonDetails(total, from, waiting) {
+  if (waiting) return '<p class="iv-period-wait" role="status">Geçmiş fiyatlar alınıyor…</p>';
+  const { missing, known, daily, local, first, gain, pct: change, base, value } = total;
+  return `${known ? `<span class="iv-return ${tone(gain)}">${sign(gain)} <b>${pct(change)}</b></span>` : ''}
+  <div class="iv-nums"><span>Karşılaştırma Tutarı<b>${known ? money(base) : 'Veri Yok'}</b></span><span>Güncel Karşılığı<b>${known ? money(value) : 'Veri Yok'}</b></span></div>
+  <p class="iv-compare-info">Başlangıç · ${timestamp(from)}${first && from - first > 600000 ? '<br>En Eski Referans · ' + timestamp(first) : ''}
+  ${daily ? '<br>Günlük veriler için dönem başından önceki son kapanış kullanıldı.' : ''}
+  ${local ? '<br>Bazı başlangıç fiyatları bu cihazda saklanan verilerden alındı.' : ''}</p>
+  ${missing ? `<p class="iv-alert">${missing} varlık için karşılaştırma verisi eksik. ${known ? 'Değişim yalnızca ' + known + ' varlık üzerinden hesaplandı.' : 'Dönem değişimi hesaplanamadı.'}</p>` : ''}`;
+}
+// Dönemler hızla değiştirilse bile geç gelen yanıt yalnızca kendi önbelleğini günceller.
+function referenceLoader(paint) {
+  const saved = new Map();
+  let active;
+  return (period, all) => {
+    if (period === 'cost') {
+      active = null;
+      return {};
+    }
+    const assets = withRates(all.filter((r) => r.quantity));
+    const key = assets.map(assetKey).sort().join('|');
+    const hit = saved.get(period);
+    if (hit?.key === key && Date.now() - hit.updated < 120000) {
+      active = hit;
+      return hit;
+    }
+    const from = compareFrom(period);
+    const entry = {
+      key,
+      updated: Date.now(),
+      from,
+      prices: localPrices(assets, from),
+      busy: assets.length > 0,
+    };
+    saved.set(period, entry);
+    active = entry;
+    if (entry.busy) {
+      const run = async () => {
+        while (assets.length) {
+          const batch = assets.splice(0, 12);
+          try {
+            const { prices } = await marketReference(batch, from);
+            for (const [id, q] of Object.entries(prices)) {
+              if (!entry.prices[id] || q.at > entry.prices[id].at) entry.prices[id] = q;
+            }
+          } catch {}
+        }
+      };
+      Promise.all([run(), run()]).finally(() => {
+        entry.busy = false;
+        if (active === entry) paint();
+      });
+    }
+    return entry;
+  };
+}
 const sortingKey = 'cep-payi-portfolio-sort';
 function savedOrder() {
   try {
@@ -233,6 +317,17 @@ export function portfolio(main, exit) {
   $('[data-fin-add]', main).onclick = add;
   push();
   window.addEventListener('popstate', pop);
+  let past = referenceLoader(paint);
+  let period = savedView();
+  function switchPeriod(next) {
+    if (!Object.hasOwn(windows, next) || next === period) return;
+    period = next;
+    try {
+      localStorage.setItem(viewKey, next);
+    } catch {}
+    haptic();
+    paint();
+  }
   let market = 'all',
     scope = 'all',
     order = savedOrder(),
@@ -268,6 +363,7 @@ export function portfolio(main, exit) {
     refreshes.set(target, state);
     haptic();
     if (!target) retryMissingLogos();
+    past = referenceLoader(paint);
     if (!target) for (const [id, previous] of refreshes) if (id && !previous.busy) refreshes.delete(id);
     const logo = hasLogo ? refreshLogo(row).catch(() => 'missing') : null;
     paint();
@@ -306,15 +402,17 @@ export function portfolio(main, exit) {
       return;
     }
     $('.finance-bar h1', main).textContent = current ? assetName(current) : 'Finans';
+    const ref = past(period, all);
     if (current) {
-      positionView(sh, current, refreshes.get(key));
+      positionView(sh, current, refreshes.get(key), period, ref);
       if (isStock(current)) showHistory($('[data-history]', sh.body), [current], historyPrefs);
       logos(sh.body);
       return;
     }
 
+    const compared = ref.from ? all.map((r) => comparePosition(r, ref.prices, ref.from)) : all;
     const rows = orderPositions(
-      all.filter(
+      compared.filter(
         (r) =>
           !hidden.has(r.key) &&
           (market === 'all' || r.market === market) &&
@@ -324,7 +422,7 @@ export function portfolio(main, exit) {
             open: !!r.quantity,
             profit: r.gain > 0,
             loss: r.gain < 0,
-            missing: r.value === null,
+            missing: r.value === null || (!!ref.from && !ref.busy && r.quantity > 0 && r.base == null),
           }[scope],
       ),
       order.field,
@@ -341,7 +439,7 @@ export function portfolio(main, exit) {
         all: 'Tüm Kayıtlar',
         profit: 'Artıda',
         loss: 'Ekside',
-        missing: 'Fiyatı Eksik',
+        missing: ref.from ? 'Verisi Eksik' : 'Fiyatı Eksik',
         closed: 'Kapananlar',
       };
     const alert = t.missing
@@ -354,11 +452,16 @@ export function portfolio(main, exit) {
      all.length
        ? `<div class="iv-filters">${choice('market', 'Piyasa', kinds, market, { compact: true, icons: marketIcons })}${choice('scope', 'Durum', status, scope, { compact: true })}<button data-iv="filter" class="iv-filter" aria-label="Varlıkları Filtrele">${icon('sliders')}${hidden.size || ''}</button></div>
    <section class="iv-hero">
-    <small>${t.missing ? 'Fiyatı Bulunan Varlıklar' : filtered ? 'Seçili Varlıkların Değeri' : 'Portföy Değeri'}</small>
+    <div class="iv-headline"><small>${t.missing ? 'Fiyatı Bulunan Varlıklar' : filtered ? 'Seçili Varlıkların Değeri' : 'Portföy Değeri'}</small>
+    ${choice('comparison', 'Getiri Dönemi', windows, period, { compact: true, icons: { cost: 'wallet', day: 'clock', week: 'calendarRange', month: 'cal' } })}</div>
     <strong>${t.priced ? money(t.value) : t.missing ? 'Fiyat Bekleniyor' : money(0)}</strong>
-    ${t.priced ? `<span title="Alış Maliyetine Göre Getiri" class="iv-return ${tone(t.gain)}">${sign(t.gain)} <b>${pct(t.pct)}</b></span>` : ''}
+    ${
+      ref.from
+        ? comparisonDetails(compareTotals(rows), ref.from, ref.busy)
+        : `${t.priced ? `<span title="Alış Maliyetine Göre Getiri" class="iv-return ${tone(t.gain)}">${sign(t.gain)} <b>${pct(t.pct)}</b></span>` : ''}
     <div class="iv-nums"><span>${t.missing ? 'Hesaba Katılan Maliyet' : 'Açık Pozisyon Maliyeti'}<b>${money(t.cost)}</b></span><span>Satış Sonucu<b class="${tone(t.realized)}">${sign(t.realized)}</b></span></div>
-    ${alert}
+    ${alert}`
+    }
     ${
       t.priced
         ? `<div class="iv-tabs${hasStocks ? ' with-history' : ''}"><button data-iv="gain" aria-pressed="${view === 'gain'}">${icon('plotbar')}Getiri</button><button data-iv="share" aria-pressed="${view === 'share'}">${icon('plotring')}Dağılım</button>${hasStocks ? `<button data-iv="history" aria-pressed="${view === 'history'}">${icon('plotline')}Geçmiş</button>` : ''}</div>
@@ -371,10 +474,11 @@ export function portfolio(main, exit) {
    </section>
    <p class="iv-stamp" role="status">${rows.some((x) => x.q?.referenceOnly || x.fx?.referenceOnly) ? 'Bazı kripto varlıklar diğer borsaların gösterge fiyatı veya kuruyla değerlendi. Kaynaklar varlık ayrıntılarında. ' : rows.some((x) => x.q?.indicative || x.fx?.indicative) ? 'Kripto para fiyatlarında ikincil kaynaklar kullanıldı. ' : ''}${loading ? 'Fiyatlar güncelleniyor…' : (priceFailed(rows) ? 'Bazı fiyatlar yenilenemedi. ' : '') + lastStamp(rows)}</p>
    ${orderControls(rows.length, order)}
-   <div class="iv-list">${rows.map((r) => `<button data-asset="${r.key}">${assetMark(r)}<span>${assetName(r)}<small>${r.quantity ? num(r.quantity, 8) + ' ' + unit(r) : 'Pozisyon Kapandı'}${cryptoMarket(r.market) ? ' · ' + markets[r.market] : ''}</small></span><span>${r.value == null ? 'Fiyat Bekleniyor' : money(r.value)}<small class="${tone(r.gain)}">${r.quantity ? (r.gain === null ? 'Maliyet · ' + money(r.cost) : sign(r.gain) + ' · ' + pct(r.pct)) : 'Satış · ' + sign(r.realized)}</small></span>${icon('chevR', 'chev')}</button>`).join('')}</div>
+   ${windowStrip(period)}
+   <div class="iv-list">${rows.map((r) => `<button data-asset="${r.key}">${assetMark(r)}<span>${assetName(r)}<small>${r.quantity ? num(r.quantity, 8) + ' ' + unit(r) : 'Pozisyon Kapandı'}${cryptoMarket(r.market) ? ' · ' + markets[r.market] : ''}</small></span><span>${r.value == null ? 'Fiyat Bekleniyor' : money(r.value)}<small class="${tone(r.gain)}">${r.quantity ? (r.gain === null ? (ref.from ? (ref.busy ? 'Hesaplanıyor…' : r.reason) : 'Maliyet · ' + money(r.cost)) : sign(r.gain) + ' · ' + pct(r.pct)) : ref.from ? 'Dönem Dışı' : 'Satış · ' + sign(r.realized)}</small></span>${icon('chevR', 'chev')}</button>`).join('')}</div>
    ${!rows.length ? '<p>Bu seçime uyan varlık yok.</p>' : ''}
    ${filtered || !rows.length ? '<button class="pill-btn large" data-iv="reset">Tüm Varlıkları Göster</button>' : ''}
-   <p>Getiri oranı, elindeki varlıkların güncel değeri ile alış maliyeti arasındaki farkın maliyete oranıdır. Alış komisyonları ve kur farkları hesaba katılır. Satışların sonucu ayrıca gösterilir. Fiyatlar gecikmeli olabilir.</p>`
+   <p>${ref.from ? 'Dönem değişimi elindeki miktara göre hesaplanır. Dönem başında elde olan paylar o saatte veya öncesinde bilinen son fiyatla, yeni alımlar ise komisyon dahil alış tutarıyla karşılaştırılır. Satılan paylar çıkarılır. Kur farkı hesaba katılır.' : 'Getiri oranı, elindeki varlıkların güncel değeri ile alış maliyeti arasındaki farkın maliyete oranıdır. Alış komisyonları ve kur farkları hesaba katılır. Satışların sonucu ayrıca gösterilir.'} Fiyatlar gecikmeli olabilir.</p>`
        : `<section class="iv-empty"><div>${miniRing([])}</div><h3>İlk Yatırımını Ekle</h3><p>Hisselerini, kripto paralarını, altınlarını ve dövizlerini maliyetleriyle takip et. Geçmiş işlemlerini tek seferde içe aktarabilirsin.</p></section>`
    }
    <button class="big-btn" data-iv="add">${icon('plus')}Yatırım Ekle</button>
@@ -386,6 +490,7 @@ export function portfolio(main, exit) {
   }
   sh.body.onchange = (e) => {
     if (['market', 'scope'].includes(e.target.dataset.select)) breakdown = 'auto';
+    if (e.target.dataset.select === 'comparison') return switchPeriod(e.target.value);
     if (e.target.dataset.select === 'market') market = e.target.value;
     if (e.target.dataset.select === 'scope') scope = e.target.value;
     if (e.target.dataset.select === 'assetSort') {
@@ -401,6 +506,7 @@ export function portfolio(main, exit) {
   sh.body.onclick = (e) => {
     const b = e.target.closest('button,[data-breakdown],[data-asset]');
     if (!b) return;
+    if (b.dataset.window) return switchPeriod(b.dataset.window);
     if (b.dataset.breakdown) {
       haptic();
       breakdown = b.dataset.breakdown;
@@ -487,13 +593,22 @@ function toggles(sh) {
     };
 }
 
-function positionView(sh, r, state) {
+function positionView(sh, r, state, period, ref) {
   const q = r.q;
+  const result = r.quantity && ref.from ? comparePosition(r, ref.prices, ref.from) : null;
+  const base = result?.stamp && ref.prices[r.key];
   sh.body.innerHTML = `<div class="form iv-main">
     <div class="iv-top">${assetMark(r)}<h3>${esc(assetTitle(r) || assetName(r))}<small>${markets[r.market]} · ${quoteUnit(r.market)}</small></h3>${refreshButton(state, logoUrl(r) ? 'Fiyatı ve Logoyu Yenile' : 'Fiyatı Yenile')}</div>
     ${refreshNotice(state)}
     <section class="iv-hero"><small>${num(r.quantity, 8)} ${unit(r)}</small><strong>${r.value == null ? 'Fiyat Bekleniyor' : money(r.value)}</strong>
-    ${r.quantity && r.value != null ? `<span title="Alış Maliyetine Göre Getiri" class="iv-return ${tone(r.gain)}">${sign(r.gain)} <b>${pct(r.pct)}</b></span>` : ''}
+    ${
+      result
+        ? `<small>${windows[period]}</small>${comparisonDetails(compareTotals([result]), ref.from, ref.busy)}
+      ${r.value != null ? line('Maliyete Göre Getiri', sign(r.gain) + ' · ' + pct(r.pct), tone(r.gain)) : ''}`
+        : r.quantity && r.value != null
+          ? `<span title="Alış Maliyetine Göre Getiri" class="iv-return ${tone(r.gain)}">${sign(r.gain)} <b>${pct(r.pct)}</b></span>`
+          : ''
+    }
     ${r.quantity ? line('Toplam Maliyet', money(r.cost)) + line('Ortalama Birim Maliyeti', face(r.avg, r)) + (exchangeFor(r.market) ? line('TL Bazında Ortalama', num(r.avgTL, 8) + ' TL') : '') : ''}
     ${line('Satış Sonucu', sign(r.realized), tone(r.realized))}
     </section>
@@ -502,6 +617,7 @@ function positionView(sh, r, state) {
       r.quantity
         ? `<section class="iv-quote">
      ${line(q?.ask ? 'Piyasa Alışı' : 'Son Fiyat', q ? face(q.price, r) : 'Alınamadı')}
+     ${base ? line('Başlangıç Fiyatı', face(base, r)) + '<p>' + (base.local ? 'Cihaz Kaydı · ' + timestamp(base.at) : caption(base)) + '</p>' : ''}
      ${q?.ask ? line('Piyasa Satışı', face(q.ask, r)) : ''}
      ${q ? `<p>${caption(q)}</p>` : ''}
      ${exchangeFor(r.market) ? line(quoteUnit(r.market) + '/TL', r.fx ? num(r.fx.price) : 'Alınamadı') + (r.fx ? `<p>${caption(r.fx)}</p>` : '') + (q ? line(quoteUnit(r.market) + ' Bazında Getiri', pct((q.price / r.avg - 1) * 100)) : '') : ''}

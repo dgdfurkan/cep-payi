@@ -131,7 +131,7 @@ test('Kâr, son seans artışı ve zarardayken toparlananlar farklı ölçülerd
     'bist:DDD': quote(130, 8, when('2025-01-08T18:10')),
     'bist:FFF': { ...quote(99, 7, at), cached: true },
   };
-  const r = portfolioData(trades, prices, 'bist-open', at);
+  const r = portfolioData(trades, prices, 'bist', at);
   assert.equal(r.rows.length, 6);
   assert.equal(r.total.missing, 1);
   assert.equal(r.total.cost, 500000);
@@ -146,11 +146,14 @@ test('Kâr, son seans artışı ve zarardayken toparlananlar farklı ölçülerd
 test('ABD kapanışı gece yarısını geçse de son işlem günü doğru seçilir', () => {
   const at = when('2025-01-09T00:15');
   const trades = [buy('AAPL', { market: 'us', fx: 33 })];
-  const prices = { 'us:AAPL': quote(110, 3, when('2025-01-08T23:59')), 'fx:USD': quote(35, 1, at) };
+  const prices = {
+    'us:AAPL': { ...quote(110, 3, when('2025-01-09T00:00')), open: 105 },
+    'fx:USD': quote(35, 1, at),
+  };
   const report = portfolioData(trades, prices, 'us-close', at);
   assert.equal(report.stale, 0);
   assert.equal(report.total.value, 3850000);
-  assert.equal(report.total.gain, 550000);
+  assert.equal(report.total.gain, 175000);
   assert.equal(report.winners[0].symbol, 'AAPL');
 });
 test('Son geçerli fiyat etiketlenerek korunur. Bir haftadan eski kayıt ve başka piyasa kullanılmaz', async (t) => {
@@ -160,7 +163,7 @@ test('Son geçerli fiyat etiketlenerek korunur. Bir haftadan eski kayıt ve baş
     ['quote:bist:BBB', quote(88, -4, Date.now() - 8 * 86400000)],
   ]);
   const state = { investments: [buy('AAA'), buy('BBB'), buy('USD', { market: 'fx' })] };
-  const r = await sessionSummary(state, 'bist-noon', store);
+  const r = await sessionSummary(state, 'bist', store);
   assert.equal(r.pdf.rows.length, 2);
   assert.equal(r.pdf.saved, 1);
   assert.equal(r.pdf.total.value, 125000);
@@ -168,6 +171,8 @@ test('Son geçerli fiyat etiketlenerek korunur. Bir haftadan eski kayıt ve baş
   assert.equal(r.pdf.total.missing, 1);
 });
 test('43 hisse doğru sembollerle ve satır kesilmeden tek PDF’de raporlanır', async (t) => {
+  const at = when('2026-12-22T18:25');
+  t.mock.method(Date, 'now', () => at);
   const investments = Array.from({ length: 43 }, (_, i) => buy('S' + (1000 + i)));
   const batches = [];
   t.mock.method(globalThis, 'fetch', async (url) => {
@@ -184,7 +189,8 @@ test('43 hisse doğru sembollerle ve satır kesilmeden tek PDF’de raporlanır'
                 currency: 'TRY',
                 instrumentType: 'EQUITY',
                 regularMarketPrice: 110,
-                regularMarketTime: Math.floor(Date.now() / 1000),
+                regularMarketOpen: 105,
+                regularMarketTime: Math.floor((at - 900000) / 1000),
               },
             },
           ],
@@ -194,7 +200,7 @@ test('43 hisse doğru sembollerle ve satır kesilmeden tek PDF’de raporlanır'
   });
   const msg = await sessionSummary({ investments }, 'bist-close');
   assert.equal(msg.pdf.rows.length, 43);
-  assert.equal(msg.pdf.total.gain, 430000);
+  assert.equal(msg.pdf.total.gain, 215000);
   assert.deepEqual(
     batches.map((a) => a.length),
     [15, 15, 13],
@@ -220,7 +226,7 @@ test('Seans açıldıktan sonra eski günün fiyatı gelirse daha yeni yedek fiy
           '<a href="https://finans.mynet.com/borsa/hisseler/thyao-abc/" title="THYAO Test"></a>',
         );
       return new Response(
-        '<h1>THY (THYAO)</h1><div class="unit-price"><span>106,00</span>Son: 22 Aralık 2026 10:01',
+        '<h1>THY (THYAO)</h1><div class="unit-price"><span>106,00</span>Son: 22 Aralık 2026 10:01<span>Açılış Fiyatı</span><span>102.50</span>',
       );
     }
     return Response.json({
@@ -241,7 +247,7 @@ test('Seans açıldıktan sonra eski günün fiyatı gelirse daha yeni yedek fiy
   });
   const { pdf } = await sessionSummary({ investments: [buy('THYAO')] }, 'bist-open');
   assert.equal(pdf.rows[0].q.price, 106);
-  assert.equal(pdf.rows[0].gain, 6000);
+  assert.equal(pdf.rows[0].gain, 3500);
   assert.equal(pdf.stale, 0);
 });
 test('Geçerli günlük kapanış boş anlık veriyi tamamlar ve günlük olarak işaretlenir', () => {
@@ -430,7 +436,7 @@ test('Kısmi satış ve iki alış sonrasında PDF, Telegram ve geçmiş yalnız
     buy('THYAO', { quantity: 20, price: 310, side: 'sell', date: '2025-01-06' }),
   ];
   const prices = { 'bist:THYAO': quote(125, -6.75, stamp) };
-  const report = portfolioData(trades, prices, 'bist-close', stamp);
+  const report = portfolioData(trades, prices, 'bist', stamp);
   const held = positions(trades, prices);
   const last = stockTimeline(held, {}, '2025-01-08').points.at(-1);
   assert.equal(held[0].quantity, 80);
@@ -521,4 +527,135 @@ test('BIST logoları ağ olmadan gömülür. Tekrar eden logolar çoğaltılmaz,
   assert.equal(marks.get('binance:ETH'), marks.get('binancetr:ETH'));
   assert.equal(seen.filter((url) => url.includes('ETH.')).length, 1);
   assert.ok(!seen.some((url) => /THYAO|ALTIN|TUPRS/.test(url)));
+});
+
+test('Açılış, öğle ve kapanış raporlarında dayanak aynı günün açılışıdır. Genel portföy maliyeti korur', async () => {
+  const investments = [
+    buy('THYAO', { price: 10, quantity: 30 }),
+    buy('THYAO', { quantity: 10, side: 'sell', date: '2025-01-03' }),
+  ];
+  for (const [k, tick, time] of [
+    ['open', '10:01', '10:15'],
+    ['noon', '12:44', '13:00'],
+    ['close', '18:10', '18:25'],
+  ]) {
+    const at = when('2026-12-22T' + time);
+    const prices = {
+      'bist:THYAO': { ...quote(12, -40, when('2026-12-22T' + tick)), previous: 20, open: 11 },
+    };
+    const report = portfolioData(investments, prices, 'bist-' + k, at);
+    assert.equal(report.rows[0].quantity, 20);
+    assert.equal(report.total.gain, 2000);
+    assert.equal(report.total.opening, 22000);
+    assert.equal(report.total.pct, (1 / 11) * 100);
+    assert.equal(report.total.pct, report.rows[0].pct);
+    const caption = reportCaption(report);
+    assert.match(caption, /<b>Seansın Özeti<\/b>/);
+    assert.match(caption, /1\. <b>THYAO<\/b> · \+%9,09/);
+    assert.match(caption, /\n\n<i>/);
+    assert.match(caption, k === 'close' ? /Kapanış Değeri/ : /Güncel Değer/);
+    const { text } = await printReport(report);
+    assert.match(text, /11 TL\n12 TL/);
+    for (const s of [text, caption]) {
+      assert.match(s, /\+%9,09/);
+      assert.doesNotMatch(s, /maliyet|%20|%40|%30/iu);
+    }
+    assert.equal(portfolioData(investments, prices, 'bist', at).total.pct, 20);
+  }
+});
+test('Seans toplamı açılış değerleriyle ağırlıklandırılır. Eksik açılış, eski zaman ve geçici fiyatlar hariç tutulur', async () => {
+  const at = when('2026-12-22T18:25'),
+    stamp = when('2026-12-22T18:10');
+  const samples = [
+    { open: 11, price: 12 },
+    { open: 22, price: 20 },
+    { open: 0 },
+    { open: 10, openDate: '2026-12-21' },
+    { open: 10, at: when('2026-12-21T18:10') },
+    { open: 10, at: when('2026-12-22T17:45') },
+    { open: 10, cached: true },
+    { open: 0.4, daily: true },
+  ];
+  const trades = samples.map((_, i) => buy('SYM' + i, { quantity: i ? 1 : 10 }));
+  const prices = Object.fromEntries(
+    samples.map((q, i) => ['bist:SYM' + i, { ...quote(99, 30, stamp), ...q }]),
+  );
+  const r = portfolioData(trades, prices, 'bist-close', at);
+  assert.equal(r.total.priced, 2);
+  assert.equal(r.total.missing, 6);
+  assert.equal(r.total.value, 14000);
+  assert.equal(r.total.opening, 13200);
+  assert.equal(r.total.gain, 800);
+  assert.equal(r.total.pct, (800 / 13200) * 100);
+  assert.equal(r.winners[0].symbol, 'SYM0');
+  assert.equal(r.losers[0].symbol, 'SYM1');
+  assert.equal(r.rows.filter((x) => x.pct == null).length, 6);
+  assert.match(reportCaption(r), /En Çok Düşenler/);
+  assert.ok(reportCaption(r).length <= 1024);
+  const { text } = await printReport(r);
+  assert.match(text, /Açılış Eksik/);
+  assert.match(text, /Kapanış Eksik/);
+  assert.doesNotMatch(text, /maliyet/i);
+});
+test('Sembol doğrulamasıyla alınan günlük açılış aynı gün yeniden kullanılır. Önceki günün açılışı taşınmaz', async (t) => {
+  let at = when('2026-12-22T10:15');
+  t.mock.method(Date, 'now', () => at);
+  const requests = [],
+    cache = new Map(),
+    state = { investments: [buy('THYAO')] };
+  cache.put = cache.set.bind(cache);
+  const previous = when('2026-12-21T10:00') / 1000;
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    requests.push(url);
+    const meta = {
+      symbol: 'THYAO.IS',
+      currency: 'TRY',
+      instrumentType: 'EQUITY',
+      regularMarketPrice: 12,
+      regularMarketTime: (at - 900000) / 1000,
+    };
+    if (url.includes('/spark?'))
+      return Response.json({ spark: { result: [{ symbol: meta.symbol, response: [{ meta }] }] } });
+    const today = when(now(at).date + 'T10:00') / 1000;
+    return Response.json({
+      chart: {
+        result: [
+          {
+            meta,
+            timestamp: [previous, today],
+            indicators: {
+              quote: [{ open: [111, now(at).date === '2026-12-22' ? 11 : 10], close: [13, 12] }],
+            },
+          },
+        ],
+      },
+    });
+  });
+  let r = await sessionSummary(state, 'bist-open', cache);
+  assert.equal(r.pdf.rows[0].open, 11);
+  assert.equal(requests.length, 2);
+  at = when('2026-12-22T18:25');
+  r = await sessionSummary(state, 'bist-close', cache);
+  assert.equal(requests.length, 3);
+  assert.equal(r.pdf.rows[0].open, 11);
+  assert.equal(r.pdf.total.gain, 1000);
+  at = when('2026-12-23T10:15');
+  r = await sessionSummary(state, 'bist-open', cache);
+  assert.equal(requests.length, 5);
+  assert.equal(r.pdf.rows[0].open, 10);
+  assert.equal(r.pdf.total.gain, 2000);
+});
+test('ABD seansında güncel adet ve aynı kur kullanılır, geçmiş alış kuru sonucu etkilemez', () => {
+  const trades = [buy('AAPL', { market: 'us', price: 5, quantity: 10, fx: 17 })];
+  const at = when('2027-01-09T00:15');
+  const prices = {
+    'us:AAPL': { ...quote(12, 35, when('2027-01-09T00:00')), open: 11 },
+    'fx:USD': quote(40, 22, at),
+  };
+  const r = portfolioData(trades, prices, 'us-close', at);
+  assert.equal(r.sessionDate, '2027-01-08');
+  assert.equal(r.total.gain, 40000);
+  assert.equal(r.total.pct, 100 / 11);
+  assert.match(reportCaption(r), /08\.01\.2027 · Seans Günü/);
+  assert.match(reportCaption(r), /09\.01\.2027 · 00:15 TSİ/);
 });

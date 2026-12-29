@@ -46,6 +46,7 @@ import {
   chooseCategory,
   removeEntry,
 } from './forms.js';
+import { categoryCaption } from './parse.js';
 import { voiceSupported } from './voice.js';
 import {
   entryTitle,
@@ -171,7 +172,7 @@ function list(entries) {
     .map(
       (e) => `<div class="movement" data-row="${e.id}">
  <button class="task" data-act="edit" data-id="${e.id}">${tile(e.category, e.title)}
- <span class="detail"><strong>${esc(entryTitle(e.title))}</strong><small>${esc(label(model().prefs, e.category))} · ${period === 'day' ? e.time : short(e.date)}${personal(e) ? ' · ' + (remaining(e) ? 'Kalan ' + money(remaining(e)) : debt(e) ? 'Ödendi' : 'Tahsil Edildi') : ''}</small>
+ <span class="detail"><strong>${esc(entryTitle(e.title))}</strong><small>${esc(categoryCaption(e.title, e.category, model().prefs))} · ${period === 'day' ? e.time : short(e.date)}${personal(e) ? ' · ' + (remaining(e) ? 'Kalan ' + money(remaining(e)) : debt(e) ? 'Ödendi' : 'Tahsil Edildi') : ''}</small>
  ${e.note ? `<small class="memo-line">${esc(e.note)}</small>` : ''}${reminderLine(e)}</span>
  <b class="money ${income(e) ? 'positive' : personal(e) ? 'credit' : ''}">${income(e) || debt(e) ? '+' : ''}${money(e.cents)}</b></button>
  <button class="swipe-delete" data-act="remove" data-id="${e.id}" aria-label="Kaydı Sil">${icon('trash')}Sil</button></div>`,
@@ -375,7 +376,7 @@ function settings() {
  <div class="section-h">Veriler ve Kurulum</div><div class="group">
  ${row({ ic: 'share', label: 'Kayıtları Dışa Aktar', act: 'export', value: 'JSON' })}
  ${row({ ic: 'mobile', label: 'Ana Ekrana Ekleme', act: 'install' })}
- </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.14.0</div>`;
+ </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.15.0</div>`;
 }
 window.addEventListener('quotes', () => {
   if (tab === 'budget') render();

@@ -1,12 +1,12 @@
-import { remembered, cleanText, fold, label, now, entryTitle } from './domain.js';
-import { parseExpense, extractCategory, hasCategoryMarker } from './parse.js';
+import { cleanText, fold, label, now, entryTitle } from './domain.js';
+import { parseExpense, extractCategory, hasCategoryMarker, suggestedCategory } from './parse.js';
 
 export class SpokenError extends Error {}
 const unknown = 'uncategorized';
 export function spokenExpense(raw, prefs, at = now(), selectedDate = at.date) {
   if (typeof raw !== 'string' || !raw.trim() || raw.length > 240)
     throw new SpokenError('Kısa bir harcama söyle. Örneğin “Taksi 120 lira”.');
-  const text = cleanText(raw).replace(/\b[Aa]-101/g, 'A101');
+  const text = cleanText(raw).replace(/\b[Aa]-\s*101/g, 'A101');
   const noteMatch = /(?:^|\s)(?:notum|notu|not olarak|not)\s*[:;,]?\s+(.+)$/iu.exec(text);
   const phrase = noteMatch ? text.slice(0, noteMatch.index).trim() : text;
   if (
@@ -93,11 +93,14 @@ export function spokenExpense(raw, prefs, at = now(), selectedDate = at.date) {
     throw new SpokenError('Tutarı anlayamadım. Örneğin “Bir lira harcadım” diyebilirsin.');
   if (!parsed.cents)
     throw new SpokenError('Kayıt eklenmedi. Tek bir tutar söyle. Örneğin “Migros 245 lira 50 kuruş”.');
-  const category =
-    specified ??
-    (prefs.siriAuto !== false && (parsed.category !== 'diger' || remembered(parsed.title, prefs))
-      ? parsed.category
-      : unknown);
+  let category = specified;
+  if (prefs.siriAuto !== false && (!specified || unmatched)) {
+    category = suggestedCategory(parsed.title, prefs);
+    // Not, yalnızca harcama adında yeterli ipucu yoksa yardımcı olur.
+    if (category === unknown && parsed.category === 'diger' && noteMatch)
+      category = suggestedCategory(noteMatch[1], prefs);
+  }
+  category ??= unknown;
   const title = parsed.title || (category === unknown ? 'Harcama' : label(prefs, category));
   return {
     title: entryTitle(title).slice(0, 64).trim(),

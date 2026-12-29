@@ -27,7 +27,7 @@ export async function testHousing({ p, act, tap, wait, fill, shot }) {
   await click('[data-early-date="1"]');
   await click('[data-date="2027-02-12"]');
   await click('[data-early=replace]');
-  assert.match(await p.locator('.yts-preview').innerText(), /677\.250,00 TL/);
+  assert.match(await p.locator('.yts-preview[aria-live]').innerText(), /677\.250,00 TL/);
   await click('[data-early=extra]');
   await click('[data-rule=before][value="3"]');
   await click('[data-rule=after][value="1"]');
@@ -62,6 +62,67 @@ export async function testHousing({ p, act, tap, wait, fill, shot }) {
   await tap('.action-sheet [data-i="0"]');
   await wait(420);
   assert.equal((await state()).entries.length, 0);
+  await close();
+  // Aynı plana eski ek taksitlerden ayrı organizasyon ücreti ve tahsisat bilgileri aktar.
+  const raw = {
+    format: 'cep-payi-konut-1',
+    principal: 720000,
+    monthly: 12000,
+    count: 60,
+    signed: '2026-12-05',
+    first: '2027-01-21',
+    fee: { total: 52000, initialFee: 18000, count: 5, first: '2027-01-19' },
+    allocation: { from: 3, month: 24, date: '2028-12-27', savings: 288000 },
+  };
+  await act('housing');
+  await click('[data-sheet=right]');
+  await click('[data-import-contract]');
+  await p.locator('[data-contract-file]').setInputFiles({
+    name: 'ornek.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(raw)),
+  });
+  await wait(600);
+  assert.match(await p.locator('[data-fee-summary]').innerText(), /6\.800,00 TL/);
+  await click('[data-yts-switch=paid]');
+  assert.equal(await p.locator('[data-yts=firstFeePaid]').inputValue(), '');
+  await fill('[data-yts=firstFeePaid]', '17000');
+  await p.locator('[data-first-fee]').scrollIntoViewIfNeeded();
+  await shot('konut-ucret');
+  await save();
+  s = await state();
+  assert.equal(s.entries.length, 1);
+  assert.equal(s.entries[0].date, raw.signed);
+  assert.equal(s.entries[0].cents, 1700000);
+  assert.equal(s.bills.length, 1);
+  assert.equal(s.bills[0].plan.fee.total, 5200000);
+  await click('.yts-other summary');
+  await p.locator('.allocation-info').scrollIntoViewIfNeeded();
+  await shot('konut-tahsisat', 2600);
+  assert.match(await p.locator('.allocation-info').innerText(), /432\.000,00 TL/);
+  await click('.yts-other summary');
+  assert.equal(await p.locator('[data-payment-key]').count(), 66);
+  assert.match(await p.locator('[data-payment-key="2026-12-05"]').innerText(), /1\.000,00 TL/);
+  await click('[data-payment-key="2027-01-01"]');
+  assert.match(
+    await p.locator('[data-payment-key="2027-01-04"]').innerText(),
+    /Organizasyon Ücreti · 2\/6/,
+  );
+  await click('[data-move]');
+  assert.match(await p.locator(active('.yts-preview')).innerText(), /18\.800,00 TL/);
+  assert.equal(await p.locator('[data-shift-kind=single]').count(), 0);
+  await shot('konut-ertele');
+  await click('[data-move-save]');
+  await wait(400);
+  assert.match(await p.locator('[data-payment-key="2027-01-01"]').innerText(), /21 Şubat 2027/);
+  assert.match(await p.locator('[data-payment-key="2027-01-04"]').innerText(), /19 Ocak 2027/);
+  assert.match(await p.locator('[data-payment-key="2031-12-01"]').innerText(), /21 Ocak 2032/);
+  await p.locator('.yts-history').scrollIntoViewIfNeeded();
+  await shot('konut-yeni-vade', 2600);
+  await click('[data-revert-move]');
+  await tap('.action-sheet [data-i="0"]');
+  await wait(420);
+  assert.match(await p.locator('[data-payment-key="2027-01-01"]').innerText(), /21 Ocak 2027/);
   await close();
   await act('ledger', 'debt');
   await click('[data-record]');

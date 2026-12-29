@@ -217,7 +217,7 @@ test('Fiyat isteği yalnız izin verilen varlıkları içerir. Piyasa yanıtsız
   assert.ok(calls.every((s) => !s.includes('quantity')));
   const result = await sessionSummary(
     { investments: [trade(buy), trade({ ...buy, symbol: 'ASELS' })] },
-    'bist-open',
+    'bist',
   );
   assert.match(result.text, /1 varlık/);
   assert.match(result.text, /50,00 TL/);

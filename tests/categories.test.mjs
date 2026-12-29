@@ -249,3 +249,111 @@ test('Kısa işlem adlarındaki ekler ve süreler Türkçe gösterilir', () => {
     assert.equal(e.cents, 12000, s);
   }
 });
+
+test('Günlük konuşma, marka, çekim ekleri ve alt kategori adları üç kanalda aynı sonuca ulaşır', () => {
+  for (const [category, sentences] of Object.entries({
+    ulasim: [
+      'Arabamın deposunu doldurdum',
+      'Aracıma mazot aldım',
+      'Oto parka ödedim',
+      'Shell’den aldım',
+      'Kentkartıma yükledim',
+      'Arabamı yıkattım',
+      'Gişede ödedim kategori yakıt',
+      'Kategori otopark',
+    ],
+    yemek: [
+      'İş çıkışı bir şeyler yedik',
+      'Tavuk Dünyası',
+      'Dün akşam yemeğe çıktık',
+      'Migros Yemek’ten çiğköfte söyledik',
+      'Komagene',
+      'Arkadaşlarla dürümcüdeydim',
+      'Dışarıda bir şeyler yedik',
+      'Tantunici',
+      'Pazar günü balık yedik',
+    ],
+    market: [
+      'A bir sıfır birden alışveriş yaptım',
+      'A 1 0 1 den aldım',
+      'Marketten filtre kahve aldım',
+      'Hakmar',
+      'Pazardaki alışverişim',
+      'Haftalık mutfak alışverişi',
+      'Shell’den su aldım',
+    ],
+    egitim: [
+      'Kitaplarımı aldım',
+      'Kitabevinden roman aldım',
+      'Dershaneye verdim',
+      'A101’de yemek kitabı aldım',
+    ],
+    giyim: [
+      'Montumu aldım',
+      'Ayakkabımı aldım',
+      'A101’de kışlık bot aldım',
+      'Mont aldım kategorisi kıyafet',
+    ],
+    kahve: ['Kahvemi içtim', 'Dışarıda kahvelerimizi içtik', 'Coffee Lab', 'Türk kahvesi'],
+    fatura: [
+      'Türk Telekom internet faturamı ödedim',
+      'Vodafone',
+      'Başkentgaz',
+      'Enerjisa',
+      'Kontör aldım',
+      'Turkcell faturamı ödedim',
+    ],
+    saglik: ['İlaçlarımı aldım', 'Dişlerimi yaptırdım', 'Optikten gözlük aldım'],
+    diger: [
+      'Veterinere ödedim',
+      'Berbere gittim',
+      'Eşime para gönderdim',
+      'Kedi maması',
+      'Zekat verdim',
+      'Telefon kılıfı',
+    ],
+  })) {
+    for (const text of sentences) {
+      const phrase = text + ' üç yüz lira';
+      const result = spokenExpense(phrase, prefs, stamp);
+      assert.equal(result.category, category, text);
+      assert.equal(result.cents, 30000, text);
+      assert.equal(parseExpense(phrase, prefs, stamp).category, category, text);
+    }
+  }
+});
+test('Kendi kategorilerim ve düzeltmelerim öncelikli. Eksik bilgide tutar ya da kategori uydurulmaz', () => {
+  const p = cleanPrefs(
+    {
+      ...prefs,
+      custom: {
+        myfuel111111: ['Yakıt'],
+        mypets111111: ['Evcil Hayvan'],
+        mycare111111: ['Kişisel Bakım'],
+        myhelp111111: ['Yardımlaşma'],
+        myfamily1111: ['Aile Desteği'],
+      },
+      learned: [{ title: 'Opet', category: 'market' }],
+    },
+    '',
+  );
+  for (const [text, expected] of [
+    ['Shell’den benzin aldım', 'myfuel111111'],
+    ['Köpek maması', 'mypets111111'],
+    ['Kuaföre verdim', 'mycare111111'],
+    ['Fitremi verdim', 'myhelp111111'],
+    ['Anneme gönderdim', 'myfamily1111'],
+    ['Eşimle kahve içtik', 'kahve'],
+    ['Opet', 'market'],
+    ['Opet kategorisi ulaşım', 'ulasim'],
+    ['Opet kategorisiz kaydet', 'uncategorized'],
+    ['Bir harcama yaptım', 'uncategorized'],
+    ['Orada bir şey aldım', 'uncategorized'],
+  ])
+    assert.equal(spokenExpense(text + ' 300 lira', p, stamp).category, expected, text);
+  assert.equal(
+    spokenExpense('300 TL harcadım. Not: veteriner kontrolü', p, stamp).category,
+    'mypets111111',
+  );
+  assert.equal(spokenExpense('300 TL mont aldım. Not: kitap da alacağım', p, stamp).category, 'giyim');
+});

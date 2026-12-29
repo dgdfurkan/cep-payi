@@ -2,7 +2,7 @@ import { range, span, money, short, add, balance, SPECIAL, PERIODS } from './dom
 import { itemDetail } from './parse.js';
 import { statement } from './statement.js';
 import { picker, fieldName } from './controls.js';
-import { BILL_TYPES, periodName, installmentTitle } from './bills.js';
+import { BILL_TYPES, periodName, installmentTitle, billSpan } from './bills.js';
 import { icon, sinpasLogo } from './icons.js';
 import { esc, sheet, haptic } from './ui.js';
 import { scenario } from './scenario.js';
@@ -61,7 +61,7 @@ export const billRows = (r) =>
         installmentTitle(p.b, p.key),
         short(p.paidOn) +
           ' · ' +
-          periodName(p.key) +
+          periodName(p.b.plan ? billSpan(p.b, p.key).start : p.key) +
           ' dönemi' +
           (!p.tracked ? ' · Toplama Katılmadı' : ''),
         p.cents ? money(p.cents) : 'Tutar yok',

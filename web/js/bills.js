@@ -1,6 +1,16 @@
 // Dönemsel ödemeler: faturalar, abonelikler, kira, kart. Uygulama ve Worker aynı hesabı kullanır.
 // Dönemin anahtarı, başladığı ayın ilk günüdür: 28 Aralık - 5 Ocak dönemi '2026-12-01' altında durur.
 import { RecordError, add, monthAt, short, validDate, cleanText, now, cleanEntry } from './domain.js';
+import {
+  contractFields,
+  feePart,
+  feeKeys,
+  feeData,
+  partOf,
+  planLabel,
+  delayFor,
+  feeBalance,
+} from './contract.js';
 import { localTime } from './repeat.js';
 
 const MINUTE = 60000,
@@ -196,9 +206,11 @@ function cleanPlan(raw) {
     mode: p.mode,
     early,
     muted: p.muted === true,
+    ...contractFields(p, monthAt(raw.first, 0, raw.from)),
   };
 }
 function installment(b, key) {
+  if (feePart(key)) return feeData(b, key);
   const i = monthsBetween(b.first, key),
     change = b.plan.early[i];
   if (extraPayment(key) || (b.plan.mode === 'replace' && change)) return change;
@@ -206,16 +218,11 @@ function installment(b, key) {
 }
 export function installmentTitle(b, key) {
   if (!b.plan) return b.title;
-  return (
-    b.title +
-    ' · ' +
-    (monthsBetween(b.first, key) + 1) +
-    '. ' +
-    (extraPayment(key) ? 'Ek Taksit' : 'Taksit')
-  );
+  const suffix = ' · ' + planLabel(b, key);
+  return b.title.slice(0, 64 - suffix.length).trimEnd() + suffix;
 }
 export function planPeriods(b) {
-  const list = [];
+  const list = feeKeys(b).map((k) => periodOf(b, k));
   for (let i = 0; i < b.plan.count; i++) {
     const k = monthAt(b.first, i);
     list.push(periodOf(b, k));
@@ -235,6 +242,14 @@ export function cleanBill(raw, rev) {
   check(validDate(raw.first) && raw.first === monthKey(raw.first) && validTime(raw.time));
   const plan = raw.type === 'sinpas' ? cleanPlan(raw) : null;
   const periods = {};
+  if (plan) {
+    for (const move of plan.moves || [])
+      check(
+        isCycle({ ...raw, plan }, move.key),
+        'Ertelemesi olan taksiti kaldırmadan önce ertelemeyi geri al.',
+      );
+    check(feeBalance({ ...raw, plan }) >= 0, 'Ödeme, ilk organizasyon taksitinin tutarını aşamaz.');
+  }
   for (const [key, p] of Object.entries(raw.periods || {})) {
     check(
       validDate(key) && (plan ? isCycle({ ...raw, plan }, key) : key === monthKey(key)),
@@ -246,7 +261,13 @@ export function cleanBill(raw, rev) {
         clean.status === 'done' && clean.paidOn && validPlanAmount(clean.cents),
         'Taksit ödemesini kontrol et.',
       );
-      check(!clean.dueOn || monthKey(clean.dueOn) === monthKey(key), 'Vade ayını kontrol et.');
+      check(!clean.dueOn || monthKey(clean.dueOn) >= monthKey(key), 'Vade ayını kontrol et.');
+      if (feePart(key) && partOf(key) !== 'firstFee') {
+        check(
+          clean.cents === feeData({ ...raw, plan }, key).cents,
+          'Ödenmiş organizasyon taksitinin tutarı değiştirilemez.',
+        );
+      }
     }
     if (Object.keys(clean).length) periods[key] = clean;
   }
@@ -291,13 +312,16 @@ export function freshTitle(type, bills) {
 // Bitiş başlangıçtan küçükse aralık bir sonraki ayda biter. 29, 30, 31 kısa aylarda ayın son günüdür.
 export function billSpan(b, key) {
   if (b.plan) {
-    const due = b.periods?.[key]?.dueOn || monthAt(key, 0, installment(b, key).day);
-    return { start: due, end: due };
+    const day = installment(b, key).day;
+    const original = monthAt(key, 0, day);
+    const due = b.periods?.[key]?.dueOn || monthAt(key, delayFor(b.plan, key), day);
+    return { start: due, end: due, ...(due !== original ? { original } : {}) };
   }
   return { start: monthAt(key, 0, b.from), end: monthAt(key, b.to < b.from ? 1 : 0, b.to) };
 }
 export function isCycle(b, key) {
   const n = monthsBetween(b.first, key);
+  if (b.plan && feePart(key)) return !!feeData(b, key);
   if (b.plan)
     return (
       n >= 0 &&
@@ -390,7 +414,7 @@ export function futureBills(bills = [], date = now().date) {
     .flatMap((b) => {
       if (!b.plan) return waiting.has(b.id) ? [] : [upcoming(b, date)];
       const next = planPeriods(b).filter((o) => o.start > date && o.status === 'pending');
-      return next.filter((o) => monthKey(o.key) === monthKey(next[0].key));
+      return next.filter((o) => monthKey(o.start) === monthKey(next[0].start));
     })
     .filter(Boolean)
     .sort((a, b) => a.start.localeCompare(b.start));
@@ -403,9 +427,13 @@ export function futureBills(bills = [], date = now().date) {
 export function billTable(bills, today, page = 0, size = 5) {
   if (!bills.length) return null;
   const paid = bills.flatMap((b) =>
-    Object.keys(b.periods).filter((k) => b.periods[k].status === 'done' && isCycle(b, k)),
+    Object.keys(b.periods)
+      .filter((k) => b.periods[k].status === 'done' && isCycle(b, k))
+      .map((k) => billSpan(b, k).start),
   );
-  const first = bills.map((b) => b.first).sort()[0],
+  const first = bills
+      .flatMap((b) => (b.plan ? [b.first, ...feeKeys(b).map(monthKey)] : [b.first]))
+      .sort()[0],
     last = [monthKey(today), ...paid.map(monthKey)].sort().pop(),
     from = monthAt(last, 1 - size * (page + 1)),
     months = Array.from({ length: size }, (_, i) => monthAt(from, i));
@@ -420,24 +448,35 @@ export function billTable(bills, today, page = 0, size = 5) {
             ? 'auto'
             : 'late';
   const rows = bills
-    .flatMap((bill) =>
-      bill.plan?.mode === 'extra'
-        ? [
-            { bill, extra: false },
-            { bill, extra: true },
-          ]
-        : [{ bill, extra: false }],
-    )
-    .map(({ bill, extra }) => ({
-      bill,
-      extra,
-      cells: months.map((month) => {
-        const k = extra ? extraKey(month) : month;
-        if (!isCycle(bill, k)) return null;
-        const o = periodOf(bill, k);
-        return { o, state: state(o) };
-      }),
-    }))
+    .flatMap((bill) => {
+      const groups = [];
+      const items = bill.plan
+        ? planPeriods(bill)
+        : months.filter((k) => isCycle(bill, k)).map((k) => periodOf(bill, k));
+      for (const o of items) {
+        const ix = months.indexOf(monthKey(o.start));
+        if (ix < 0) continue;
+        const part = partOf(o.key);
+        let group = groups.find((g) => g.part === part && !g.cells[ix]);
+        if (!group) {
+          group = {
+            bill,
+            part,
+            extra: part === 'extra',
+            label: {
+              extra: 'Ek Taksit',
+              fee: 'Organizasyon',
+              firstFee: 'İlk Ücret Taksiti',
+              balance: 'Taksit Bakiyesi',
+            }[part],
+            cells: months.map(() => null),
+          };
+          groups.push(group);
+        }
+        group.cells[ix] = { o, state: state(o) };
+      }
+      return groups;
+    })
     .filter((r) => r.cells.some((c) => c && c.state !== 'next'))
     .sort((a, b) => a.bill.from - b.bill.from || a.bill.title.localeCompare(b.bill.title, 'tr'));
   const lit = months.filter((_, i) => rows.some((r) => r.cells[i] && r.cells[i].state !== 'next')).pop();
@@ -475,16 +514,15 @@ export const snoozeOf = (b, key) => {
 // [from, to] arasındaki gönderimler. Ertelenen ana kadar (o an dahil) eski hatırlatma çalmaz.
 export function billTimes(b, from, to) {
   if (b.plan?.muted) return [];
-  const out = [],
-    keys = new Set(Object.keys(b.periods)),
-    last = monthKey(add(now(to).date, Math.max(0, ...b.before)));
-  for (
-    let k = monthAt(add(now(from).date, -Math.max(0, ...b.after)), -1);
-    k <= last;
-    k = monthAt(k, 1)
-  ) {
-    keys.add(k);
-    if (b.plan?.mode === 'extra') keys.add(extraKey(k));
+  const out = [];
+  const first = add(now(from).date, -Math.max(0, ...b.after)),
+    last = add(now(to).date, Math.max(0, ...b.before));
+  const keys = new Set(Object.keys(b.periods));
+  if (b.plan) {
+    for (const r of planPeriods(b))
+      if (r.status === 'pending' && r.start >= first && r.start <= last) keys.add(r.key);
+  } else {
+    for (let k = monthAt(first, -1); k <= monthKey(last); k = monthAt(k, 1)) keys.add(k);
   }
   for (const key of keys) {
     if (!isCycle(b, key) || b.periods[key]?.status) continue;
@@ -510,7 +548,7 @@ export function nextBill(b, ts) {
     if (b.plan.muted) return null;
     const soon = billTimes(b, ts + 1, ts + 62 * DAY)[0];
     if (soon) return soon;
-    const end = monthAt(b.first, b.plan.count - 1, 31);
+    const end = planPeriods(b).at(-1).start;
     const horizon = Math.max(
       ts + DAY,
       localTime(end, '23:59') + DAY * Math.max(1, ...b.after),
@@ -639,9 +677,26 @@ export function applyBill(state, op) {
     }
     if (prev.plan) {
       if (input.status === 'done') {
+        if (feePart(v.key)) {
+          if (partOf(v.key) === 'firstFee')
+            check(!!patch.cents, 'İlk organizasyon taksiti için ödediğin tutarı gir.');
+          check(input.paidOn >= prev.plan.signed, 'Ödeme tarihi sözleşme tarihinden önce olamaz.');
+          const scheduled = feeData(prev, v.key).cents;
+          check(
+            partOf(v.key) === 'firstFee' ? input.cents <= scheduled : input.cents === scheduled,
+            'Organizasyon ödemesinin tutarını kontrol et.',
+          );
+        }
         input.dueOn = billSpan(prev, v.key).start;
         check(validPlanAmount(input.cents), 'Ödenen taksit tutarını kontrol et.');
-      } else delete input.cents;
+      } else {
+        if (partOf(v.key) === 'firstFee')
+          check(
+            !prev.periods[v.key.slice(0, 8) + '05']?.status,
+            'Önce ilk organizasyon taksitinin bakiye ödemesini geri al.',
+          );
+        delete input.cents;
+      }
     }
     const next = cleanPeriod(input);
     // Ödemeyi ve hareketi aynı işlemde yaz. Tekrarlanan onaylar tarihi değiştirmez.
@@ -677,6 +732,8 @@ export function applyBill(state, op) {
     }
     const periods = { ...prev.periods, [v.key]: next };
     if (!Object.keys(next).length) delete periods[v.key];
+    if (prev.plan && partOf(v.key) === 'firstFee' && next.status !== 'done')
+      delete periods[v.key.slice(0, 8) + '05'];
     return { ...put({ ...prev, periods }), entries };
   }
   check(
@@ -705,15 +762,24 @@ export function applyBill(state, op) {
   }
   if (v.type === 'sinpas') {
     const draft = cleanBill({ ...v, periods: {} }, op.id);
+    if (prev?.plan.fee && Object.keys(prev.periods).some((k) => feePart(k) && prev.periods[k].status))
+      check(
+        JSON.stringify(draft.plan.fee) === JSON.stringify(prev.plan.fee),
+        'Organizasyon ücreti değişecekse önce ilgili ödemeleri geri al.',
+      );
     if (prev && prev.first !== v.first)
       check(
-        !Object.values(prev.periods).some((p) => p.status),
+        !Object.entries(prev.periods).some(([k, p]) => p.status && !feePart(k)) &&
+          !prev.plan.moves?.length,
         'Ödeme kaydı olan planın başlangıç ayı değiştirilemez.',
       );
     const periods = prev ? { ...prev.periods } : v.periods;
     if (prev)
       for (const [key, p] of Object.entries(periods))
-        if (!p.status && (!isCycle(draft, key) || draft.plan.muted || v.first !== prev.first))
+        if (
+          !p.status &&
+          (!isCycle({ ...draft, periods }, key) || draft.plan.muted || v.first !== prev.first)
+        )
           delete periods[key];
     return put(cleanBill({ ...draft, periods }, op.id));
   }

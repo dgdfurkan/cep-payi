@@ -453,7 +453,15 @@ export class Ledger {
       }
       if (spec.session && spec.when && ts - spec.when >= 1800000) msg = null;
       if (spec.receipt && msg && !msg.edit) msg.edit = this.get('receipt:' + spec.receipt) || undefined;
-      if (spec.amount && this.get('billAmount')?.bill !== spec.amount.bill) msg = null;
+      if (spec.amount) {
+        const current = this.get('billAmount');
+        if (
+          current?.bill !== spec.amount.bill ||
+          current.period !== spec.amount.period ||
+          ts - current.at >= 15 * 60000
+        )
+          msg = null;
+      }
       if (!msg) {
         this.run('DELETE FROM jobs WHERE id=?', job.id);
         continue;
