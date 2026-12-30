@@ -7,6 +7,7 @@ import {
   instrument,
   positions,
 } from '../web/js/invest.js';
+import { certificateClose } from './reference.js';
 import { now, validDate } from '../web/js/domain.js';
 import { coinQuote } from '../web/js/coinquotes.js';
 import {
@@ -519,12 +520,48 @@ export async function pricesFor(
   if (!at) await fillSpotPrices(requests, prices, fresh);
   return { prices };
 }
-// Son doğrulanmış fiyatı, alış fiyatından veya ilgisiz bir varlıktan türetme.
-export async function sessionSummary(state, key, store) {
+function reportAssets(state, key) {
   const market = key.split('-')[0];
-  const holdings = positions(state.investments).filter((r) => inScope(r, market));
-  if (!holdings.length) return { text: 'Bu piyasada açık pozisyonun yok.' };
-  const assets = withRates(holdings);
+  return withRates(positions(state.investments).filter((r) => inScope(r, market)));
+}
+// Son işlem erken gerçekleşmişse yalnızca aynı sembol ve günün yayımlanmış
+// kapanışını kabul et. Son işlemin saatini ileri taşıyarak fiyat üretme.
+export async function bistClosing(asset, quote, at) {
+  if (asset.market !== 'bist') return;
+  const window = sessionWindow('bist', at);
+  if (at < window.close || (hasOpening(quote, 'bist', window.date) && hasClosing(quote, 'bist', window)))
+    return;
+  let price, source;
+  if (certificate(asset)) {
+    const archived = await certificateClose(at);
+    if (archived?.at !== window.close) return;
+    if (archived.open) return { ...archived, settled: true };
+    if (!hasOpening(quote, 'bist', window.date)) return;
+    price = archived.price;
+    source = archived.source;
+  } else {
+    if (!hasOpening(quote, 'bist', window.date)) return;
+    const day = window.date.split('-').reverse().join('-');
+    const url =
+      'https://www.isyatirim.com.tr/_layouts/15/IsYatirim.Website/Common/Data.aspx/HisseTekil?hisse=' +
+      encodeURIComponent(asset.symbol) +
+      '&startdate=' +
+      day +
+      '&enddate=' +
+      day;
+    const result = (await read(url, 60, true)) ?? (await read(url, 60, true));
+    if (!result?.ok || !Array.isArray(result.value)) return;
+    const row = result.value.find(
+      (r) => r?.HGDG_HS_KODU === asset.symbol && r.HGDG_TARIH === day && r.END_SEANS === 2,
+    );
+    if (!positive(row?.HG_KAPANIS) || !positive(row.HG_HACIM)) return;
+    price = row.HG_KAPANIS;
+    source = 'İş Yatırım · Günlük kapanış';
+  }
+  return { price, source, at: window.close, settled: true, open: quote.open, openDate: window.date };
+}
+// Son doğrulanmış fiyatı, alış fiyatından veya ilgisiz bir varlıktan türetme.
+async function reportPrices(assets, key, store) {
   const priorQuotes = Object.fromEntries(
     assets.map((a) => [assetKey(a), store?.get('quote:' + assetKey(a))]),
   );
@@ -534,6 +571,18 @@ export async function sessionSummary(state, key, store) {
     key.includes('-') ? key : '',
     priorQuotes,
   );
+  if (key === 'bist-close') {
+    const at = Date.now();
+    await pool(
+      assets.map((a) => async () => {
+        const id = assetKey(a);
+        const day = exchangeDay('bist', at);
+        const opening = hasOpening(prices[id], 'bist', day) ? prices[id] : priorQuotes[id];
+        const settled = await bistClosing(a, opening, at);
+        if (settled) prices[id] = settled;
+      }),
+    );
+  }
   for (const a of assets) {
     const id = assetKey(a),
       cacheKey = 'quote:' + id,
@@ -546,7 +595,34 @@ export async function sessionSummary(state, key, store) {
       prices[id] = { ...prior, cached: true };
     } else if (prices[id] && store) store.put(cacheKey, prices[id]);
   }
+  return prices;
+}
+function reportMessage(state, key, prices) {
   const pdf = portfolioData(state.investments, prices, key);
   const caption = reportCaption(pdf);
   return { caption, pdf, text: caption };
+}
+
+const emptyReport = () => ({ text: 'Bu piyasada açık pozisyonun yok.' });
+export async function sessionSummary(state, key, store) {
+  const assets = reportAssets(state, key);
+  if (!assets.length) return emptyReport();
+  return reportMessage(state, key, await reportPrices(assets, key, store));
+}
+
+// Her fiyat grubu ayrı bir alarmda işlenir. Sekiz hisse için toplu sorgu ve
+// kapanış doğrulaması dahil en çok 42 istek gerekir. Son alarm teslim içindir.
+export async function prepareReport(state, { session, quotes = {} }, store) {
+  const assets = reportAssets(state, session);
+  if (!assets.length) return emptyReport();
+  const batch = assets.filter((a) => !Object.hasOwn(quotes, assetKey(a))).slice(0, 8);
+  if (!batch.length) return reportMessage(state, session, quotes);
+  const prices = await reportPrices(batch, session, store);
+  const next = { ...quotes };
+  // Boş sonuç da tamamlanmış bir sorgudur. Diğer hisseleri bekletmesin.
+  for (const asset of batch) {
+    const id = assetKey(asset);
+    next[id] = prices[id] ?? null;
+  }
+  return { quotes: next };
 }

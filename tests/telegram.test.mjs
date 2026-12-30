@@ -1136,3 +1136,198 @@ test('İlk bağlantı geçmiş hatırlatmaları göndermez. Borç listesinde yal
   assert.equal(pdf.flow.net, 130000);
   assert.equal(pdf.returned[0].cents, 70000);
 });
+
+test('Teslim onayı alınmayan eski seanslar geçmişe taşınır, işlem bildirimleri korunur', async (t) => {
+  const ts = Date.parse('2026-11-10T18:25:00+03:00');
+  let clock = ts;
+  t.mock.method(Date, 'now', () => clock);
+  const db = book(t);
+  for (const key of ['bist-open', 'bist-close']) {
+    const when = key.endsWith('open') ? ts - 29400000 : ts;
+    db.enqueue({ session: key, event: 'session:' + key, when }, when);
+  }
+  db.run("UPDATE jobs SET status='unknown',attempts=1");
+  db.enqueue({ text: 'Ödeme' }, ts);
+  db.run("UPDATE jobs SET status='failed' WHERE status='pending'");
+  const status = db.status();
+  assert.equal(status.reports['bist-open'].status, 'unknown');
+  assert.equal(status.failed.length, 2);
+  assert.equal(status.failed[0].session, 'bist-close');
+  assert.equal(status.failed[0].stamp, ts);
+  clock += 1800000;
+  assert.equal(db.retry(status.failed[0].id), false);
+  assert.deepEqual(
+    db.status().failed.map((f) => f.id),
+    [status.failed[1].id],
+  );
+  assert.equal(db.status().reports['bist-close'].status, 'unknown');
+  assert.equal(db.status().pending, 0);
+  db.dismiss(status.failed[1].id);
+  assert.deepEqual(db.status().failed, []);
+  assert.equal(db.status().last, null);
+});
+test('Tek bildirim için yeniden deneme ve uyarı kapatma diğer işleri etkilemez', async (t) => {
+  const db = book(t);
+  db.enqueue({ text: 'ilk' }, 0);
+  db.enqueue({ text: 'ikinci' }, 0);
+  db.enqueue({ text: 'sonra' }, Date.now() + 3600000);
+  await db.drain(async () => {
+    throw { uncertain: true };
+  }, 0);
+  const [first, second] = db.status().failed;
+  db.dismiss(second.id + 1);
+  assert.equal(db.status().pending, 1);
+  assert.equal(db.retry(first.id), true);
+  assert.equal(db.retry(first.id), false);
+  const sent = [];
+  await db.drain(async (m) => {
+    sent.push(m.text);
+    return { message_id: 42 };
+  });
+  assert.deepEqual(sent, ['ilk']);
+  assert.deepEqual(db.status().failed, [second]);
+  db.dismiss(second.id);
+  assert.deepEqual(db.status().failed, []);
+  assert.equal(db.status().pending, 1);
+});
+test('Çalışma ortamı Telegram isteğini başlatamadığında otomatik deneme yapılır, yanıt kaybında yapılmaz', async (t) => {
+  const db = book(t);
+  const fake = t.mock.method(globalThis, 'fetch', async () => {
+    throw new Error('Too many subrequests.');
+  });
+  const send = () => tg({ BOT_TOKEN: 'mock' }, 'sendDocument', new FormData());
+  db.enqueue({ text: 'Örnek' }, 0);
+  await db.drain(send, 0);
+  assert.equal(db.next(), 2000);
+  assert.equal(db.status().failed.length, 0);
+  fake.mock.mockImplementation(async () => {
+    throw new Error('timeout');
+  });
+  await db.drain(send, 2000);
+  assert.equal(db.next(), null);
+  assert.equal(db.status().failed[0].status, 'unknown');
+  await db.drain(send, 3000);
+  assert.equal(fake.mock.callCount(), 2);
+});
+test('Fiyatlar küçük gruplar halinde toplanır, hız sınırından sonra tek bir kapanış PDF’si gönderilir', async (t) => {
+  const { prepareReport } = await import('../worker/market.js');
+  const { deliver } = await import('../worker/telegram.js');
+  const { reportPdf } = await import('../worker/pdf.js');
+  const { readFileSync } = await import('node:fs');
+  const db = book(t);
+  const when = Date.parse('2026-11-10T18:25:00+03:00');
+  let clock = when - 60000;
+  t.mock.method(Date, 'now', () => clock);
+  const rows = Array.from({ length: 48 }, (_, i) => ({
+    id: 'share' + String(i).padStart(9, '0'),
+    price: 10,
+    quantity: 2,
+    symbol: 'S' + (1100 + i),
+    market: 'bist',
+    date: '2025-01-02',
+  }));
+  db.commit(operation('trade-import', { rows }));
+  db.commit(operation('prefs', { ...db.read().prefs, sessions: ['bist-close'] }));
+  assert.equal(db.nextEvent(), when);
+  clock = when;
+  db.tick();
+  db.tick();
+  const counts = [],
+    received = [];
+  let requests = 0,
+    docs = 0;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (++requests > 50) throw Error('Too many subrequests.');
+    if (url.startsWith('https://api.telegram.org/')) {
+      if (++docs === 1)
+        return Response.json({ ok: false, error_code: 429, parameters: { retry_after: 6 } });
+      received.push(options.body);
+      return Response.json({ ok: true, result: { message_id: 42 } });
+    }
+    if (url.includes('/spark?')) return Response.json({ spark: { result: [] } });
+    if (url.includes('/chart/')) {
+      const symbol = new URL(url).pathname.split('/').at(-1);
+      if (url.includes('query1.') || symbol === 'S1147.IS') return new Response('', { status: 503 });
+      return Response.json({
+        chart: {
+          result: [
+            {
+              meta: {
+                symbol,
+                currency: 'TRY',
+                instrumentType: 'EQUITY',
+                regularMarketPrice: 12,
+                regularMarketTime: (when - 900000) / 1000,
+              },
+              timestamp: [(when - 900000) / 1000],
+              indicators: { quote: [{ open: [11], close: [12] }] },
+            },
+          ],
+        },
+      });
+    }
+    return new Response('', { status: 404 });
+  });
+  const send = (msg) =>
+    deliver({ BOT_TOKEN: 'mock', TELEGRAM_USER_ID: '42' }, msg, null, (pdf) =>
+      reportPdf(
+        pdf,
+        readFileSync('node_modules/@resvg/resvg-wasm/index_bg.wasm'),
+        readFileSync('web/fonts/font-700.ttf'),
+      ),
+    );
+  async function alarm() {
+    requests = 0;
+    await db.drain(send, clock, (spec) => prepareReport(db.read(), spec, db));
+    counts.push(requests);
+  }
+  for (let i = 1; i <= 6; i++) {
+    await alarm();
+    assert.equal(Object.keys(jobs(db)[0].quotes).length, 8 * i);
+    assert.equal(db.status().last, null);
+    assert.equal(db.run('SELECT attempts FROM jobs')[0].attempts, 0);
+    clock += 500;
+  }
+  await alarm();
+  assert.equal(db.next(), clock + 6000);
+  clock += 5999;
+  await alarm();
+  assert.equal(received.length, 0);
+  clock++;
+  await alarm();
+  await alarm();
+  assert.deepEqual(counts.slice(-4), [1, 0, 1, 0]);
+  assert.ok(counts.every((n) => n <= 26));
+  assert.ok(counts.reduce((a, b) => a + b) > 100);
+  assert.equal(received.length, 1);
+  assert.equal(received[0].get('document').type, 'application/pdf');
+  assert.match(received[0].get('caption'), /48 Açık Pozisyon · 47 Fiyat Bulundu/);
+  assert.match(received[0].get('caption'), /\+%9,09/);
+  assert.equal(db.status().reports['bist-close'].status, 'sent');
+  assert.equal(db.status().last.mid, 42);
+  assert.equal(db.next(), null);
+  assert.ok(db.nextEvent() > when);
+});
+test('PDF üretilemediğinde doğrulanmış özet iletilir ve teslim durumu PDF olarak işaretlenmez', async (t) => {
+  const db = book(t);
+  const when = Date.now();
+  db.enqueue({ session: 'bist-close', when }, when);
+  const sent = [];
+  const send = async (msg) => {
+    if (msg.pdf) throw { renderFailed: true };
+    sent.push(msg.text);
+    return { message_id: 1 };
+  };
+  const prepare = async () => ({
+    pdf: {},
+    caption: '<b>Özet</b>\n\n<i>Fiyatlar gecikebilir. Ayrıntılar PDF’de.</i>',
+  });
+  await db.drain(send, when, prepare);
+  assert.equal(db.status().last, null);
+  await db.drain(send, when + 1000, prepare);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /yalnızca özeti/);
+  assert.doesNotMatch(sent[0], /Ayrıntılar PDF/);
+  assert.equal(db.status().reports['bist-close'].status, 'summary');
+  assert.equal(db.next(), null);
+});

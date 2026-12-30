@@ -7278,3 +7278,44 @@ section.iv-history {
     font-size: 11px;
   }
 }
+
+.delivery-status .ir-group,
+.delivery-result {
+  padding: 15px;
+}
+.delivery-status .ir-group:has(.delivery-result) {
+  padding: 0;
+}
+.delivery-result + .delivery-result {
+  border-top: 1px solid var(--sep);
+}
+.delivery-status .ir-group strong {
+  font-size: 15px;
+}
+.delivery-status .ir-group p,
+.delivery-status .ir-cover p {
+  margin: 5px 0 0;
+}
+.delivery-result span,
+.delivery-buttons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 9px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.delivery-result span {
+  color: var(--label-2);
+}
+.delivery-result .i {
+  color: var(--accent);
+  width: 17px;
+  height: 17px;
+}
+.delivery-buttons {
+  flex-wrap: wrap;
+}
+.delivery-buttons .pill-btn {
+  min-height: 44px;
+}

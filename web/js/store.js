@@ -7,12 +7,13 @@ export const onRecord = (fn) => {
 };
 import { firstLink, reconcile, resumePending, nextPending, showRemote } from './sync.js';
 
-let db, record, redraw, active, timer;
+let db, record, redraw, active, timer, checkedToken;
 const tab = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('cep-payi-v1') : null;
 export const model = () => record.state;
 export const differences = () => ({ remote: record.conflict, op: record.queue[0] });
 export const connection = () => ({
   paired: Boolean(record.token),
+  checked: !!record.token && checkedToken === record.token,
   link: record.link?.url,
   device: record.link?.device,
   pending: record.queue.length,
@@ -155,8 +156,8 @@ export async function sendInvestmentReport(market) {
     throw Error(e.status ? e.message : 'Rapor isteği doğrulanamadı. Telegram’ı kontrol et.');
   }
 }
-export async function command(path) {
-  await request(path);
+export async function command(path, data = {}) {
+  const result = await request(path, data);
   if (path === 'unlink')
     await change((r) => {
       r.token = '';
@@ -165,6 +166,7 @@ export async function command(path) {
       r.link = null;
     });
   else setTimeout(refresh, 1500);
+  return result;
 }
 export async function resolveConflict(keep, reviewed) {
   await change((r) => {
@@ -228,6 +230,7 @@ async function sync() {
         if (index < 0) return;
         r.queue.splice(index, 1);
       }
+      checkedToken = token;
       r.status = res.status;
       if (!r.conflict) r.error = '';
       showRemote(r, res.state);

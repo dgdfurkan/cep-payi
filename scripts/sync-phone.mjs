@@ -25,6 +25,18 @@ export async function testSync({ p, act, tap, wait, fill, shot }) {
   remote.entries[0].title = siri.value.title;
   const posted = new Set();
   let transient = false;
+  const status = { pending: 0, failed: [] };
+  const decisions = [];
+  for (const path of ['retry', 'dismiss'])
+    await p.route('**/api/' + path, async (route) => {
+      const req = route.request();
+      assert.equal(req.headers().authorization, 'Bearer ' + token);
+      const { id } = req.postDataJSON();
+      const before = status.failed.length;
+      status.failed = status.failed.filter((x) => x.id !== id);
+      decisions.push([path, id]);
+      return route.fulfill({ json: { ok: true, queued: status.failed.length < before } });
+    });
   await p.route('**/api/sync', async (route) => {
     const req = route.request();
     assert.equal(req.headers().authorization, 'Bearer ' + token);
@@ -48,7 +60,7 @@ export async function testSync({ p, act, tap, wait, fill, shot }) {
         });
       }
     }
-    return route.fulfill({ json: { state: remote, status: {} } });
+    return route.fulfill({ json: { state: remote, status } });
   });
   await p.evaluate(
     (record) =>
@@ -182,6 +194,50 @@ export async function testSync({ p, act, tap, wait, fill, shot }) {
   assert.equal(await p.locator(row(siri.id) + ' strong').innerText(), 'Yeni İşlem Adı');
   assert.equal(await p.locator('.notice').count(), 0);
   assert.equal(remote.entries.length, 2);
+  const stamp = Date.parse('2026-11-10T18:25:00+03:00');
+  status.reports = {
+    'bist-close': { when: stamp, status: 'unknown' },
+    'bist-open': { when: stamp - 29400000, status: 'sent', at: stamp - 29400000 + 4600 },
+  };
+  await refresh();
+  assert.equal(await p.locator('.notice').count(), 0);
+  await act('tab', 'settings');
+  await act('delivery');
+  const dialog = p.locator('.delivery-status');
+  assert.match(await dialog.innerText(), /Teslim Doğrulanamadı/);
+  assert.match(await dialog.innerText(), /PDF Gönderildi/);
+  assert.equal(await dialog.locator('[data-retry]').count(), 0);
+  await shot('gonderimler');
+  await tap('[data-sheet=close]');
+  await act('tab', 'home');
+  status.failed = [
+    { id: 64, due: stamp, status: 'unknown' },
+    { id: 65, due: stamp + 60000, status: 'failed' },
+  ];
+  await refresh();
+  await tap('.notice[data-act=delivery]');
+  await shot('teslim-sorunu');
+  await tap('[data-dismiss="65"]');
+  await tap('.action-sheet [data-i="0"]');
+  await p.waitForSelector('[data-dismiss="65"]', { state: 'detached' });
+  await tap('[data-sheet=close]');
+  assert.match(await p.locator('.notice').innerText(), /teslim onayı/);
+  await tap('.notice');
+  await tap('[data-retry="64"]');
+  await tap('.action-sheet [data-i="-1"]');
+  assert.deepEqual(decisions, [['dismiss', 65]]);
+  await tap('[data-retry="64"]');
+  await tap('.action-sheet [data-i="0"]');
+  await p.waitForSelector('[data-retry="64"]', { state: 'detached' });
+  await tap('[data-sheet=close]');
+  await refresh();
+  assert.equal(await p.locator('.notice').count(), 0);
+  assert.deepEqual(decisions, [
+    ['dismiss', 65],
+    ['retry', 64],
+  ]);
+  assert.equal(remote.entries.length, 2);
+  console.log('Geçmiş seanslar, tek bildirim seçimi ve teslim onayı uyarıları geçti.');
   console.log(
     'Eski maaş kuyruğu, silme, kesintili dikte, sesli kayıt, Telegram düzenlemesi, yeniden deneme ve çakışma geçti.',
   );

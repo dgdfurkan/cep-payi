@@ -31,6 +31,7 @@ import { buttons, escape, report, summary, scheduledReport, fmtDate } from './re
 export const help =
   'İşlemi yaz veya sesli mesaj gönder.\n\nDün Migros’ta 245 lira harcadım.\nGelir ek iş 3.000 TL\nAlacak Deniz 1.500 TL\nBorç Selin 900 TL\n\nBir kategoriyi görmek için adını yaz. Dönemi ve görünümü de ekleyebilirsin.\n\nMarket\nMarket bu hafta tablo\nBu ay yemek grafiği\n/rapor hafta\n/rapor geçen ay\n/rapor 01.01.2027 15.01.2027\n/limit hafta\n/gelirler\n/odenecek\nElektrik faturası her ayın 10’u ile 15’i arası\n/alacaklar\n/borclar\n/portfoy\n/portfoy bist\n/portfoy abd\n/portfoy altın\n/portfoy döviz\n/portfoy binance\n/portfoy binance tr\n/ozet\n/kategoriler';
 
+const reportTTL = 30 * 60000;
 export class Ledger {
   constructor(sql, transaction) {
     this.run = (q, ...v) => [...sql.exec(q, ...v)];
@@ -69,11 +70,37 @@ export class Ledger {
   enqueue(data, ts = Date.now()) {
     this.run('INSERT INTO jobs (data,due) VALUES (?,?)', JSON.stringify(data), ts);
   }
+  // Her zaman dilimi için yalnızca son raporun sonucunu sakla.
+  noteReport(spec, status, at) {
+    if (!spec.when || !Object.hasOwn(sessions, spec.session)) return;
+    const reports = this.get('reportStatus') || {};
+    if (reports[spec.session]?.when > spec.when) return;
+    reports[spec.session] = { when: spec.when, status, at };
+    this.put('reportStatus', reports);
+  }
+  expireReports(ts) {
+    // Eski sürümlerde yanıt alınamayan raporlar süresiz olarak uyarı veriyordu.
+    // Zamanı geçmiş bir seans asla yeni günün fiyatlarıyla gönderilmemeli.
+    const stale = this.run(
+      "SELECT id,status,json_extract(data,'$.session') AS session,json_extract(data,'$.when') AS stamp FROM jobs WHERE status IN ('failed','unknown') AND json_extract(data,'$.session') IS NOT NULL AND json_extract(data,'$.when') <= ?",
+      ts - reportTTL,
+    );
+    if (stale.length)
+      this.tx(() => {
+        for (const job of stale) {
+          this.noteReport({ session: job.session, when: job.stamp }, job.status);
+          this.run('DELETE FROM jobs WHERE id=?', job.id);
+        }
+      });
+  }
   status() {
-    const jobs = this.run('SELECT id,due,status,attempts FROM jobs ORDER BY id LIMIT 50');
+    this.expireReports(Date.now());
     return {
-      pending: jobs.filter((x) => x.status === 'pending').length,
-      failed: jobs.filter((x) => x.status !== 'pending'),
+      pending: this.run("SELECT count(*) AS n FROM jobs WHERE status='pending'")[0].n,
+      failed: this.run(
+        "SELECT id,due,status,attempts,json_extract(data,'$.session') AS session,json_extract(data,'$.when') AS stamp FROM jobs WHERE status IN ('failed','unknown') ORDER BY id LIMIT 50",
+      ),
+      reports: this.get('reportStatus') || {},
       last: this.get('sent'),
       nextEvent: this.nextEvent(),
     };
@@ -154,6 +181,7 @@ export class Ledger {
   }
   // Bir zaman dilimini kuyruğa alma ve sıradaki zamanı belirleme bölünmez bir işlemdir.
   tick(ts = Date.now()) {
+    this.expireReports(ts);
     this.tx(() => {
       const due = this.run('SELECT * FROM events WHERE due<=? ORDER BY due,id LIMIT 32', ts);
       if (!due.length) return;
@@ -174,11 +202,12 @@ export class Ledger {
           const market = key.split('-')[0],
             slot = market + ':' + intended;
           if (
-            ts - intended < 1800000 &&
             !sentSlots.has(slot) &&
             positions(state.investments).some((t) => t.quantity && t.market === market)
           ) {
-            this.enqueue({ session: key, event: id, when: intended }, ts);
+            const spec = { session: key, event: id, when: intended };
+            if (ts - intended < reportTTL) this.enqueue(spec, ts);
+            else this.noteReport(spec, 'expired');
             sentSlots.add(slot);
           }
         } else if (type === 'rule') {
@@ -432,26 +461,40 @@ export class Ledger {
   next() {
     return this.run("SELECT min(due) AS t FROM jobs WHERE status='pending'")[0].t;
   }
-  retry() {
-    this.run(
-      "UPDATE jobs SET status='pending',attempts=0,due=? WHERE status IN ('failed','unknown')",
-      Date.now(),
+  retry(id) {
+    const ts = Date.now();
+    this.expireReports(ts);
+    return (
+      this.run(
+        "UPDATE jobs SET status='pending',attempts=0,due=? WHERE status IN ('failed','unknown') AND (? IS NULL OR id=?) RETURNING id",
+        ts,
+        id ?? null,
+        id ?? null,
+      ).length > 0
     );
   }
-  async drain(send, ts = Date.now()) {
+  dismiss(id) {
+    this.run("DELETE FROM jobs WHERE id=? AND status IN ('failed','unknown')", id);
+  }
+  async drain(send, ts = Date.now(), prepareReport) {
     const rows = this.run(
-      "SELECT * FROM jobs WHERE status='pending' AND due<=? ORDER BY id LIMIT 8",
+      "SELECT * FROM jobs WHERE status='pending' AND due<=? ORDER BY due,id LIMIT 8",
       ts,
     );
     for (const job of rows) {
       if (!this.run("SELECT 1 FROM jobs WHERE id=? AND status='pending'", job.id).length) continue;
       const spec = JSON.parse(job.data);
+      // Portföy işi kendi alarmında çalışır. Aynı turda başka işin ağ bütçesini tüketmez.
+      if (spec.session && job !== rows[0]) break;
       let msg = spec.bill ? this.bots.prepare(spec, ts) : spec;
       if (spec.event?.startsWith('item:') && spec.when) {
         const entry = this.read().entries.find((e) => e.id === spec.event.split(':')[1]);
         msg = this.reminderMessage(entry, spec.event, spec.when);
       }
-      if (spec.session && spec.when && ts - spec.when >= 1800000) msg = null;
+      if (spec.session && spec.when && ts - spec.when >= reportTTL) {
+        this.noteReport(spec, 'expired');
+        msg = null;
+      }
       if (spec.receipt && msg && !msg.edit) msg.edit = this.get('receipt:' + spec.receipt) || undefined;
       if (spec.amount) {
         const current = this.get('billAmount');
@@ -467,6 +510,19 @@ export class Ledger {
         continue;
       }
       try {
+        if (spec.session && prepareReport) {
+          msg = spec.summaryOnly ? { text: spec.summaryOnly } : await prepareReport(spec);
+          if (msg.quotes) {
+            // İlerleme kalıcıdır. Bu bir teslim denemesi değildir.
+            this.run(
+              "UPDATE jobs SET data=?,due=? WHERE id=? AND status='pending'",
+              JSON.stringify({ ...spec, quotes: msg.quotes }),
+              Date.now(),
+              job.id,
+            );
+            return;
+          }
+        }
         const result = await send(msg);
         this.tx(() => {
           this.run('DELETE FROM jobs WHERE id=?', job.id);
@@ -476,10 +532,27 @@ export class Ledger {
           if (draft && draft.entry.id === spec.draft && result?.message_id)
             this.put('draft', { ...draft, mid: result.message_id });
           this.bots.delivered(spec, msg, result, ts);
+          this.noteReport(spec, spec.summaryOnly ? 'summary' : msg.pdf ? 'sent' : 'empty', Date.now());
           if (!spec.erase) this.put('sent', { at: Date.now(), mid: result?.message_id || null });
         });
       } catch (e) {
         const tries = job.attempts + 1;
+        if (spec.session && msg.pdf && (e.code === 400 || e.code === 413 || e.renderFailed)) {
+          const summaryOnly =
+            msg.caption
+              .replace(
+                /<i>Eksik fiyatların ayrıntılarını PDF’de bulabilirsin\.<\/i>| Ayrıntılar PDF’de\./g,
+                '',
+              )
+              .trim() + '\n\nPDF gönderilemediği için yalnızca özeti paylaşıyorum.';
+          this.run(
+            'UPDATE jobs SET data=?,due=? WHERE id=?',
+            JSON.stringify({ ...spec, quotes: undefined, summaryOnly }),
+            Date.now(),
+            job.id,
+          );
+          return;
+        }
         const billJob = spec.bill || spec.erase || spec.hint || spec.amount;
         if (billJob && spec.edit && e.code === 400) {
           this.run('DELETE FROM jobs WHERE id=?', job.id);
@@ -509,31 +582,27 @@ export class Ledger {
           !billJob &&
           (e.uncertain || tries >= 6 || (e.code >= 400 && e.code < 500 && e.code !== 429))
         ) {
+          this.noteReport(spec, e.uncertain ? 'unknown' : 'failed');
           this.run(
             'UPDATE jobs SET status=?, attempts=? WHERE id=?',
             e.uncertain ? 'unknown' : 'failed',
             tries,
             job.id,
           );
+          if (spec.session) break;
           continue;
         }
         const delay = billJob
           ? Math.max(60, e.retryAfter || 0)
           : e.retryAfter || Math.min(300, 2 ** tries);
-        this.run(
-          'UPDATE jobs SET attempts=?,due=? WHERE id=?',
-          tries,
-          ts + Math.ceil(delay * 1000),
-          job.id,
-        );
+        const retryAt = (prepareReport ? Date.now() : ts) + Math.ceil(delay * 1000);
+        this.run('UPDATE jobs SET attempts=?,due=? WHERE id=?', tries, retryAt, job.id);
         if (e.code === 429) {
-          this.run(
-            "UPDATE jobs SET due=max(due,?) WHERE status='pending'",
-            ts + Math.ceil(delay * 1000),
-          );
+          this.run("UPDATE jobs SET due=max(due,?) WHERE status='pending'", retryAt);
           break;
         }
       }
+      if (spec.session) break;
     }
   }
 }

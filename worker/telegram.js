@@ -6,10 +6,13 @@ export async function tg(env, method, body) {
       method: 'POST',
       body: form ? body : JSON.stringify(body),
       headers: form ? {} : { 'content-type': 'application/json' },
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(method === 'sendDocument' ? 30000 : 10000),
     });
     data = await response.json();
-  } catch {
+  } catch (err) {
+    // Çalışma ortamı isteği ağ çıkışından önce reddettiyse güvenle yeniden dene.
+    if (/too many subrequests/i.test(err?.message || ''))
+      throw Object.assign(Error('İstek sınırına ulaşıldı.'), { retryAfter: 2 });
     throw Object.assign(Error('Telegram yanıt vermedi.'), { uncertain: true });
   }
   if (!data.ok) {
@@ -74,7 +77,12 @@ export async function deliver(env, msg, render, document) {
     }
   }
   if (msg.pdf) {
-    const bytes = await document(msg.pdf);
+    let bytes;
+    try {
+      bytes = await document(msg.pdf);
+    } catch {
+      throw Object.assign(Error('PDF hazırlanamadı.'), { renderFailed: true });
+    }
     const { from, to } = msg.pdf.scope;
     const form = new FormData();
     for (const [k, v] of Object.entries({ ...common, caption: msg.caption })) form.append(k, v);

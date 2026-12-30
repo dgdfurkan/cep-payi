@@ -1,5 +1,6 @@
 import { $, esc, toast, sheet, applyTheme, haptic, actions, confirmDanger, row } from './ui.js';
 import { icon } from './icons.js';
+import { deliveryWarning, deliveryDetails } from './delivery.js';
 import {
   portfolioCard,
   portfolio,
@@ -336,8 +337,8 @@ function settings() {
     (c.paired
       ? c.pending
         ? c.pending + ' değişiklik bekliyor.'
-        : c.status?.failed?.length
-          ? 'Gönderilemeyen bildirim var.'
+        : deliveryWarning(c)
+          ? deliveryWarning(c)
           : c.status?.pending
             ? 'Bildirim gönderiliyor.'
             : c.status?.last
@@ -365,7 +366,7 @@ function settings() {
  ${c.paired ? row({ ic: 'send', act: 'test', label: 'Deneme Mesajı Gönder' }) : ''}
  ${row({ ic: 'bell', act: 'plans', label: 'Bildirim Planları', value: (p.schedules || []).filter((r) => r.enabled).length + ' etkin' })}
  ${row({ ic: 'review', act: 'format', label: 'Rapor Görünümü', value: { both: 'Tablo ve Grafik', chart: 'Grafik', table: 'Tablo' }[p.report] })}
- ${c.status?.failed?.length ? row({ ic: 'again', act: 'retry', label: 'Bildirimleri Yeniden Dene' }) : ''}
+ ${c.paired ? row({ ic: 'clock', act: 'delivery', label: 'Gönderim Durumu', value: deliveryWarning(c) ? c.status.failed.length + ' uyarı' : c.status?.pending ? 'Gönderiliyor' : '' }) : ''}
  ${c.conflict ? row({ ic: 'again', act: 'conflict', label: 'Kayıtları Karşılaştır' }) : ''}
  ${c.paired ? row({ ic: 'x', act: 'disconnect', label: 'Bu Cihazın Bağlantısını Kes' }) : ''}
  </div>
@@ -376,7 +377,7 @@ function settings() {
  <div class="section-h">Veriler ve Kurulum</div><div class="group">
  ${row({ ic: 'share', label: 'Kayıtları Dışa Aktar', act: 'export', value: 'JSON' })}
  ${row({ ic: 'mobile', label: 'Ana Ekrana Ekleme', act: 'install' })}
- </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.15.0</div>`;
+ </div><div class="section-f">Bağlantı kurmadan kaydettiğin harcamalar bu cihazda saklanır. Saat dilimi İstanbul’dur.</div><div class="version">Cep Payı · 0.15.1</div>`;
 }
 window.addEventListener('quotes', () => {
   if (tab === 'budget') render();
@@ -391,12 +392,10 @@ function render() {
     ? 'Bir kaydın iki sürümü var. Karşılaştırmak için dokun.'
     : c.paired && (c.error || !navigator.onLine)
       ? 'Kayıtlar bu cihazda bekliyor.'
-      : c.status?.failed?.length
-        ? 'Telegram bildirimi gönderilemedi.'
-        : '';
+      : deliveryWarning(c);
   const content =
     bar() +
-    `<div class="page ${tab === 'report' ? 'report-page' : ''}">${notice && tab !== 'settings' ? `<button class="notice" data-act="${c.conflict ? 'conflict' : 'settings'}">${notice}</button>` : ''}${{ home, budget, report: overview, settings }[tab]()}</div>`;
+    `<div class="page ${tab === 'report' ? 'report-page' : ''}">${notice && tab !== 'settings' ? `<button class="notice" data-act="${c.conflict ? 'conflict' : c.error || !navigator.onLine ? 'settings' : 'delivery'}">${notice}</button>` : ''}${{ home, budget, report: overview, settings }[tab]()}</div>`;
   if (main.dataset.ready !== '1' || render.previous !== content) {
     main.innerHTML = content;
     render.previous = content;
@@ -754,6 +753,7 @@ async function action(el) {
       await refresh();
       const c = connection();
       if (c.conflict) return conflict();
+      if (!c.error && navigator.onLine && deliveryWarning(c)) return deliveryDetails();
       if (c.paired)
         toast(
           !navigator.onLine
@@ -768,15 +768,8 @@ async function action(el) {
       await command('test');
       toast('Deneme mesajı sıraya alındı.');
       return;
-    case 'retry':
-      if (
-        await confirmDanger(
-          'Yanıtı alınamayan bir mesaj daha önce ulaşmış olabilir. Harcaman tekrar kaydedilmez.',
-          'Yeniden Gönder',
-        )
-      )
-        await command('retry');
-      return;
+    case 'delivery':
+      return deliveryDetails();
     case 'theme':
     case 'color':
       appearance[act === 'theme' ? 'mode' : 'color'] = id;

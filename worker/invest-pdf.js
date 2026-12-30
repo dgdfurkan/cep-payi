@@ -25,7 +25,7 @@ const tone = (v) => (v > 0 ? green : v < 0 ? red : dim);
 const when = (quote) => {
   if (!quote) return 'Fiyat Yok';
   const d = now(quote.at);
-  return d.date.split('-').reverse().join('.') + (quote.daily ? '' : ' ' + d.time);
+  return d.date.split('-').reverse().join('.') + (quote.daily || quote.settled ? '' : ' ' + d.time);
 };
 const price = (v, market) =>
   fixedNumber(v, cryptoMarket(market) || v < 0.1 ? 8 : 4) + ' ' + quoteUnit(market);

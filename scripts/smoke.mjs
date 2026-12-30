@@ -18,6 +18,8 @@ function moduleFile(type, ext) {
   return { type, path: resolve(dir, name) };
 }
 const sent = [];
+let batchPrices = false;
+const seenSymbols = new Set();
 let secret,
   webHook = 'https://diger.test/webhook';
 const createWorker = (configured) =>
@@ -38,6 +40,28 @@ const createWorker = (configured) =>
       durableObjects: { ACCOUNT: { className: 'Account', useSQLite: true } },
       outboundService: async (req) => {
         const url = new URL(req.url);
+        if (batchPrices && url.origin === 'https://query1.finance.yahoo.com') {
+          if (url.pathname.endsWith('/spark')) return Response.json({ spark: { result: [] } });
+          const symbol = url.pathname.split('/').at(-1);
+          assert.ok(/^[A-Z0-9]+\.IS$/.test(symbol));
+          seenSymbols.add(symbol);
+          return Response.json({
+            chart: {
+              result: [
+                {
+                  meta: {
+                    symbol,
+                    instrumentType: 'EQUITY',
+                    currency: 'TRY',
+                    regularMarketTime: Math.floor(Date.now() / 1000),
+                    regularMarketPrice: 115,
+                    regularMarketOpen: 100,
+                  },
+                },
+              ],
+            },
+          });
+        }
         if (url.origin === 'https://query1.finance.yahoo.com' && url.pathname.endsWith('/THYAO.IS')) {
           assert.equal(req.headers.get('authorization'), null);
           return Response.json({
@@ -510,6 +534,40 @@ try {
   await post(hook, message('/borclar', 1505), secret);
   await expectMessage((m) => m.text?.includes('Borçlar · 680,00 TL'));
   console.log('Kısmi ödeme, borç bakiyesi ve İstanbul saatine göre Telegram uyarısı doğrulandı.');
+  await post('/api/dismiss', { id: 5 }, '', 401);
+  await api('dismiss', {}, 400);
+  await api('retry', { id: -1 }, 400);
+  assert.equal((await api('retry', { id: 999999 })).queued, false);
+  batchPrices = true;
+  const tickers = Object.keys(JSON.parse(readFileSync('web/icons/bist.json', 'utf8')))
+    .filter((s) => /^[A-Z]{4,5}$/.test(s) && s !== 'THYAO')
+    .slice(0, 47);
+  await api('sync', {
+    op: operation('trade-import', {
+      rows: tickers.map((symbol) => ({
+        market: 'bist',
+        symbol,
+        id: UID(),
+        date: '2025-01-03',
+        quantity: 1,
+        price: 100,
+      })),
+    }),
+  });
+  const mark = sent.length;
+  await post(hook, message('/portfoy bist', 1800), secret);
+  const large = await expectMessage(
+    (m) => m.method === 'sendDocument' && m.caption?.includes('48 Açık Pozisyon'),
+  );
+  assert.equal(seenSymbols.size, 48);
+  assert.match(large.caption, /48 Fiyat Bulundu/);
+  assert.equal(large.png.subarray(0, 5).toString(), '%PDF-');
+  await pause(670);
+  assert.equal(sent.slice(mark).filter((m) => m.method === 'sendDocument').length, 1);
+  const progress = (await api('sync')).status;
+  assert.deepEqual(progress.failed, []);
+  assert.equal(progress.pending, 0);
+  console.log('48 hisselik portföy ardışık alarmlarla toplandı ve tek PDF olarak gönderildi.');
   await api('unlink');
   await siriCall(finalCode, spent, 401);
   await api('sync', {}, 401);

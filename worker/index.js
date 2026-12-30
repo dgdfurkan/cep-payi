@@ -7,7 +7,7 @@ import { deliver, privateUpdate, tg, transcribe } from './telegram.js';
 import { references } from './reference.js';
 import { marketHistory } from './history.js';
 import { catalog } from './listings.js';
-import { pricesFor, sessionSummary } from './market.js';
+import { pricesFor, prepareReport } from './market.js';
 import { sessionGroups } from '../web/js/sessions.js';
 import { Ledger, help } from './ledger.js';
 import { buttons } from './reports.js';
@@ -57,7 +57,7 @@ async function route(req, env) {
   const url = new URL(req.url);
   const path = url.pathname;
   if (path === '/health')
-    return json({ service: 'cep-payi', version: '0.15.0', telegram: ready(env), voice: !!env.AI });
+    return json({ service: 'cep-payi', version: '0.15.1', telegram: ready(env), voice: !!env.AI });
   if (!path.startsWith('/api/') && path !== '/telegram/webhook') return env.ASSETS.fetch(req);
   if (req.method !== 'POST') return json({ error: 'Bu istek desteklenmiyor.' }, 405);
   const quick = path === '/api/quick';
@@ -243,13 +243,16 @@ export class Account extends DurableObject {
   }
   async sendPending() {
     this.db.tick();
-    await this.db.drain(async (msg) =>
-      deliver(
-        this.env,
-        msg.session ? await sessionSummary(this.db.read(), msg.session, this.db) : msg,
-        (chart) => pngChart(chart, wasm, font),
-        (pdf) => reportPdf(pdf, wasm, font, fetch),
-      ),
+    await this.db.drain(
+      (msg) =>
+        deliver(
+          this.env,
+          msg,
+          (chart) => pngChart(chart, wasm, font),
+          (pdf) => reportPdf(pdf, wasm, font, fetch),
+        ),
+      Date.now(),
+      (spec) => prepareReport(this.db.read(), spec, this.db),
     );
     const next = Math.min(this.db.next() ?? Infinity, this.db.nextEvent() ?? Infinity);
     if (Number.isFinite(next)) await this.ctx.storage.setAlarm(Math.max(Date.now() + 300, next));
@@ -400,6 +403,15 @@ export class Account extends DurableObject {
           }
           this.flush();
         }
+        if (!body.op && !this.running) {
+          // Güncelleme veya kesinti sonrasında takvim, yeni kayıt beklemeden toparlanır.
+          const next = Math.min(db.next() ?? Infinity, db.nextEvent() ?? Infinity);
+          if (Number.isFinite(next)) {
+            const alarm = await this.ctx.storage.getAlarm();
+            if (!this.running && (!alarm || alarm > next))
+              await this.ctx.storage.setAlarm(Math.max(Date.now() + 300, next));
+          }
+        }
         this.ctx.waitUntil(this.commands().catch(() => {}));
         const state = db.read();
         return json({
@@ -408,12 +420,22 @@ export class Account extends DurableObject {
           status: { ...db.status(), siri: !!db.get('siri:' + hash) },
         });
       }
-      if (path === '/api/retry' || path === '/api/test') {
+      if (path === '/api/dismiss' || path === '/api/retry' || path === '/api/test') {
+        if (
+          (path === '/api/dismiss' || body.id !== undefined) &&
+          (!Number.isSafeInteger(body.id) || body.id < 1)
+        )
+          return json({ error: 'Bildirim seçimini kontrol et.' }, 400);
+        if (path === '/api/dismiss') {
+          db.dismiss(body.id);
+          return json({ ok: true });
+        }
         await this.arm();
-        if (path.endsWith('retry')) db.retry();
+        let queued = true;
+        if (path.endsWith('retry')) queued = db.retry(body.id);
         else db.enqueue({ text: 'Harcama bildirimlerin bu sohbete gelecek.' });
         this.flush();
-        return json({ ok: true });
+        return json({ ok: true, queued });
       }
       return json({}, 404);
     } catch {

@@ -96,12 +96,19 @@ export async function reportMarks(doc, rows, wasm, request) {
     pending.get(url).add(key);
   }
   const deadline = Date.now() + 5000;
+  // Birden fazla kaynağı olan logolar Telegram'a ayrılan istekleri tüketmesin.
+  let remaining = 36;
+  const bounded = (url, options) => {
+    if (remaining <= 0) throw Error('Görsel istek sınırına ulaşıldı.');
+    remaining--;
+    return request(url, options);
+  };
   const queue = [...pending];
   async function load() {
     while (queue.length) {
       const [url, keys] = queue.shift();
       try {
-        const image = await remote(url, request, wasm, deadline);
+        const image = await remote(url, bounded, wasm, deadline);
         if (!image) continue;
         const ref = await doc.embedPng(image);
         for (const key of keys) marks.set(key, ref);

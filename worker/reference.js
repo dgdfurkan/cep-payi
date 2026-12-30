@@ -1,6 +1,6 @@
 // Portföy karşılaştırması için yalnızca herkese açık semboller ve dönem başı gerekir.
 import { nextSession } from '../web/js/sessions.js';
-import { add, now, validDate } from '../web/js/domain.js';
+import { add, now, short, validDate } from '../web/js/domain.js';
 import { assetKey, certificate, cryptoMarket, instrument } from '../web/js/invest.js';
 import { coinQuote } from '../web/js/coinquotes.js';
 import { symbolForHistory } from './history.js';
@@ -100,6 +100,43 @@ export function goldReference(html, symbol, date) {
 // Sertifikayı gram altından ayrı tut. Seans bitmeden o günün kapanışını kullanma.
 const certificateURL =
   'https://canlidoviz.com/borsa/darphane-altin-sertifikasi/gecmis-veriler?donem=3ay';
+// Sertifikanın gün sonu tablosunda başlığı, tarihi ve fiyatların aralığını birlikte doğrula.
+export function certificateSession(html, date) {
+  if (!/<h1[^>]*>\s*ALTINS1 Tarihsel Veriler\s*<\/h1>/i.test(html || '')) return;
+  const day = short(date, true);
+  for (const table of html.split('</table>')) {
+    const flat = (s) =>
+      s
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const [header, body] = table.split('<tbody>');
+    if (!body || !flat(header).endsWith('Tarih Açılış Yüksek Düşük Kapanış')) continue;
+    for (const row of body.split('</tr>')) {
+      const cells = [...row.matchAll(/<td\b[^>]*>([^<]*)<\/td>/gi)].map((m) => m[1].trim());
+      if (cells.length !== 5 || cells[0] !== day) continue;
+      const [open, hi, lo, price] = cells
+        .slice(1)
+        .map((s) => (/^\d+,\d+$/.test(s) ? Number(s.replace(',', '.')) : NaN));
+      if (
+        [open, hi, lo, price].every(valid) &&
+        lo <= Math.min(open, price) &&
+        hi >= Math.max(open, price)
+      )
+        return { open, price, openDate: date, source: 'Döviz.com · Sertifika kapanışı' };
+    }
+  }
+}
+export async function certificateClose(at) {
+  const date = now(at).date,
+    close = nextSession('bist-close', Date.parse(date + 'T00:00:00+03:00'));
+  if (at < close) return;
+  const url = 'https://borsa.doviz.com/hisseler/altins1-darphane-altin-sertifikasi/tarihsel-veri';
+  const result = certificateSession(await fetchData(url, true).catch(() => null), date);
+  if (result) return { ...result, at: close };
+  const html = await fetchData(certificateURL, true).catch(() => null);
+  return certificateReference(html, at);
+}
 export function certificateReference(html, cutoff) {
   if (!html?.includes('>ALTINS1</span>')) return;
   const months = 'Oca Şub Mar Nis May Haz Tem Ağu Eyl Eki Kas Ara'.split(' ');

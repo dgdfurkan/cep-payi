@@ -6,6 +6,7 @@ import { now, cleanPrefs, initial, UID } from '../web/js/domain.js';
 import { trade } from '../web/js/invest.js';
 import { validSessionTime, nextReport, sessions } from '../web/js/sessions.js';
 import {
+  bistClosing,
   stockQuote,
   pricesFor,
   sessionSummary,
@@ -658,4 +659,79 @@ test('ABD seansında güncel adet ve aynı kur kullanılır, geçmiş alış kur
   assert.equal(r.total.pct, 100 / 11);
   assert.match(reportCaption(r), /08\.01\.2027 · Seans Günü/);
   assert.match(reportCaption(r), /09\.01\.2027 · 00:15 TSİ/);
+});
+
+test('Kapanıştan önceki son işlem yalnızca aynı gün ve sembol için yayımlanan arşiv fiyatıyla tamamlanır', async (t) => {
+  const at = when('2026-12-22T18:25'),
+    q = { open: 11, price: 11.1, at: when('2026-12-22T18:05') };
+  const valid = {
+    HGDG_HS_KODU: 'THYAO',
+    HGDG_TARIH: '22-12-2026',
+    END_SEANS: 2,
+    HG_KAPANIS: 12,
+    HG_HACIM: 105,
+  };
+  let item = valid;
+  const network = t.mock.method(globalThis, 'fetch', async (url) => {
+    assert.equal(new URL(url).searchParams.get('hisse'), 'THYAO');
+    return Response.json({ ok: true, value: [item] });
+  });
+  for (const x of [
+    { ...q, open: null },
+    { ...q, at: at - 900000 },
+    { ...q, openDate: '2026-12-21' },
+  ])
+    assert.equal(await bistClosing(bist, x, at), undefined);
+  assert.equal(await bistClosing(bist, q, when('2026-12-22T18:08')), undefined);
+  assert.equal(network.mock.callCount(), 0);
+  const price = await bistClosing(bist, q, at);
+  assert.equal(price.settled, true);
+  const result = portfolioData([buy('THYAO')], { 'bist:THYAO': price }, 'bist-close', at);
+  assert.equal(result.total.gain, 1000);
+  assert.equal(result.total.pct, 100 / 11);
+  for (const bad of [
+    { END_SEANS: 1 },
+    { HGDG_HS_KODU: 'ASELS' },
+    { HGDG_TARIH: '21-12-2026' },
+    { HG_HACIM: 0 },
+    { HG_KAPANIS: null },
+  ]) {
+    item = { ...valid, ...bad };
+    assert.equal(await bistClosing(bist, q, at), undefined);
+  }
+});
+test('Yurt dışı logolarının yedekleri dosya gönderimi için ayrılan istekleri tüketmez', async () => {
+  let requests = 0;
+  const rows = Array.from({ length: 60 }, (_, i) => ({ market: 'us', symbol: 'T' + (i + 100) }));
+  const marks = await reportMarks({}, rows, null, async () => {
+    requests++;
+    return new Response('', { status: 404 });
+  });
+  assert.equal(requests, 36);
+  assert.equal(marks.size, 0);
+});
+
+test('Sertifika kapanışında yalnızca o güne ait ALTINS1 tablosu ve tutarlı fiyatlar geçerlidir', async (t) => {
+  const header =
+    '<h1>ALTINS1 Tarihsel Veriler</h1><table><thead><th>Tarih</th><th>Açılış</th><th>Yüksek</th><th>Düşük</th><th>Kapanış</th></thead>';
+  const html =
+    header +
+    '<tbody><tr><td>22 Aralık 2026</td><td>11,00</td><td>13,00</td><td>10,95</td><td>12,00</td></tr></tbody></table>';
+  let page = html;
+  t.mock.method(globalThis, 'fetch', async () => new Response(page));
+  const cert = { market: 'bist', symbol: 'ALTIN.S1' };
+  const at = when('2026-12-22T18:25');
+  const price = await bistClosing(cert, undefined, at);
+  assert.equal(price.open, 11);
+  assert.equal(price.price, 12);
+  assert.equal(price.at, when('2026-12-22T18:10'));
+  for (const bad of [
+    html.replace('ALTINS1', 'ALTIN'),
+    html.replace('22 Aralık', '21 Aralık'),
+    html.replace('12,00', '13,90'),
+    html.replace('Yüksek', 'Kapanış'),
+  ]) {
+    page = bad;
+    assert.equal(await bistClosing(cert, undefined, at), undefined);
+  }
 });
